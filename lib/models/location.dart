@@ -12,6 +12,7 @@ class LocationInput {
     required this.longitude,
     this.placeId,
     this.formattedAddress,
+    this.placeNodeId,
   });
 
   final String? label;
@@ -25,6 +26,8 @@ class LocationInput {
   final double longitude;
   final String? placeId;
   final String? formattedAddress;
+  /// Picked from the admin's place list instead of the map.
+  final String? placeNodeId;
 
   Map<String, dynamic> toJson() {
     return {
@@ -39,6 +42,7 @@ class LocationInput {
       'longitude': longitude,
       if (placeId != null) 'placeId': placeId,
       if (formattedAddress != null) 'formattedAddress': formattedAddress,
+      if (placeNodeId != null) 'placeNodeId': placeNodeId,
     };
   }
 }
@@ -56,6 +60,8 @@ class LocationResponse {
     this.country,
     required this.latitude,
     required this.longitude,
+    this.placeNodeId,
+    this.placePath,
   });
 
   factory LocationResponse.fromJson(Map<String, dynamic> json) {
@@ -70,6 +76,8 @@ class LocationResponse {
       country: json['country'] as String?,
       latitude: (json['latitude'] as num).toDouble(),
       longitude: (json['longitude'] as num).toDouble(),
+      placeNodeId: json['placeNodeId'] as String?,
+      placePath: json['placePath'] as String?,
     );
   }
 
@@ -83,4 +91,6 @@ class LocationResponse {
   final String? country;
   final double latitude;
   final double longitude;
+  final String? placeNodeId;
+  final String? placePath;
 }

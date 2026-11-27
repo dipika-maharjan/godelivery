@@ -5,6 +5,7 @@ import 'dart:async';
 // name is hidden here and pulled back in with a prefix just for the OSM path.
 import 'package:baato_maps/baato_maps.dart' hide LatLngBounds;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:galli_maps_package/galli_maps_package.dart' as galli;
 import 'package:geocoding/geocoding.dart';
@@ -17,6 +18,9 @@ import '../core/constants/nepal_geo.dart';
 import '../core/maps/map_provider_resolver.dart';
 import '../core/maps/photon_search.dart';
 import '../core/theme/app_theme.dart';
+import '../data/places_repository.dart';
+import '../models/place.dart';
+import 'place_list_picker_page.dart';
 
 /// A location picked by the user, independent of which map provider
 /// produced it.
@@ -26,12 +30,18 @@ class PickedLocation {
     required this.longitude,
     this.name,
     this.address,
+    this.placeNodeId,
+    this.landmark,
   });
 
   final double latitude;
   final double longitude;
   final String? name;
   final String? address;
+
+  /// Set when picked from the admin's place list (then [address] is the place path).
+  final String? placeNodeId;
+  final String? landmark;
 }
 
 const _outOfAreaMessage =
@@ -43,10 +53,65 @@ const _outOfAreaMessage =
 class LocationPicker {
   LocationPicker._();
 
+  /// Offers the admin's place list and/or the map, following the location
+  /// settings (`allowAll` — admin screens — always offers both).
   static Future<PickedLocation?> pickLocation(
     BuildContext context, {
     PickedLocation? initialLocation,
+    bool allowAll = false,
   }) async {
+    PublicPlaces places = PublicPlaces.fallback;
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      places = await container.read(publicPlacesProvider.future);
+    } catch (_) {}
+    if (!context.mounted) return null;
+    final listOn = places.nodes.isNotEmpty && (places.listEnabled || allowAll);
+    final mapOn = allowAll || places.mapEnabled || !listOn;
+
+    var useList = listOn && !mapOn;
+    if (listOn && mapOn) {
+      final choice = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(LucideIcons.listTree),
+                title: const Text('Choose from list'),
+                subtitle: const Text('Pick your area from the list'),
+                onTap: () => Navigator.of(context).pop('list'),
+              ),
+              ListTile(
+                leading: const Icon(LucideIcons.mapPin),
+                title: const Text('Pick on map'),
+                subtitle: const Text('Drop a pin on the exact spot'),
+                onTap: () => Navigator.of(context).pop('map'),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      );
+      if (choice == null || !context.mounted) return null;
+      useList = choice == 'list';
+    }
+    if (useList) {
+      return Navigator.of(context).push<PickedLocation>(
+        MaterialPageRoute(
+          builder: (_) => PlaceListPickerPage(places: places, initial: initialLocation),
+        ),
+      );
+    }
+    return _pickOnMap(context, initialLocation);
+  }
+
+  static Future<PickedLocation?> _pickOnMap(
+    BuildContext context,
+    PickedLocation? initialLocation,
+  ) async {
     final provider = await MapProviderResolver.resolveActiveProvider();
     await MapProviderResolver.recordUse(provider);
     if (!context.mounted) return null;

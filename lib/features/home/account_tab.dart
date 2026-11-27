@@ -8,7 +8,10 @@ import '../../core/theme/app_theme.dart';
 import '../../data/order_repository.dart';
 import 'edit_profile_page.dart';
 import 'feedback_page.dart';
+import '../account/privacy_account_page.dart';
 import 'saved_addresses_page.dart';
+import '../contacts/contacts_page.dart';
+import '../contacts/recurring_orders_page.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/orders_provider.dart';
 import '../../providers/package_info_provider.dart';
@@ -16,7 +19,7 @@ import '../../providers/theme_provider.dart';
 
 const _websiteUrl = 'https://godelivery.godokan.com';
 const _termsUrl = 'https://godelivery.godokan.com/help/terms-and-conditions';
-const _privacyUrl = 'https://godelivery.godokan.com/help/privacy-policies';
+const _privacyUrl = 'https://godelivery.godokan.com/help/privacy-policy';
 const _androidPackageId = 'com.godokan.godelivery';
 
 class AccountTab extends ConsumerWidget {
@@ -149,6 +152,22 @@ class AccountTab extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
           _ActionTile(
+            icon: LucideIcons.bookUser,
+            label: 'Contacts',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const ContactsPage()),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _ActionTile(
+            icon: LucideIcons.repeat,
+            label: 'Recurring shipments',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const RecurringOrdersPage()),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _ActionTile(
             icon: LucideIcons.mapPinned,
             label: 'Saved addresses',
             onTap: () => Navigator.of(context).push(
@@ -161,6 +180,20 @@ class AccountTab extends ConsumerWidget {
             label: 'Send feedback',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const FeedbackPage()),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _ActionTile(
+            icon: LucideIcons.lifeBuoy,
+            label: 'Help & support',
+            onTap: () => _openUrl(context, supportUrl),
+          ),
+          const SizedBox(height: 10),
+          _ActionTile(
+            icon: LucideIcons.userCog,
+            label: 'Privacy & account',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const PrivacyAccountPage()),
             ),
           ),
           const SizedBox(height: 10),

@@ -91,6 +91,8 @@ class _PersonalDetailsPageState extends ConsumerState<PersonalDetailsPage> {
               country: 'Nepal',
               latitude: location.latitude,
               longitude: location.longitude,
+              landmark: location.landmark,
+              placeNodeId: location.placeNodeId,
             ),
           );
       // AuthController sets the authenticated state; the router redirect

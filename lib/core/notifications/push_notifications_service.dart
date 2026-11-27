@@ -5,6 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/device_repository.dart';
 import '../../models/device.dart';
@@ -266,6 +267,13 @@ class PushNotificationsService {
   }
 
   void _handleTap(RemoteMessage message) {
+    // Admin broadcasts can carry a link; open it outside the app.
+    final link = message.data['link'] as String?;
+    final uri = link == null ? null : Uri.tryParse(link);
+    if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+      launchUrl(uri, mode: LaunchMode.externalApplication);
+      return;
+    }
     _navigateToOrder(_ref, message.data['orderId'] as String?);
   }
 }

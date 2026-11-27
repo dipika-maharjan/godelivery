@@ -49,6 +49,7 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
         latitude: existing.latitude,
         longitude: existing.longitude,
         address: existing.addressLine,
+        placeNodeId: existing.placeNodeId,
       );
       _city = existing.city ?? NepalGeo.defaultCity;
       _province = existing.state ?? NepalGeo.defaultProvince;
@@ -71,7 +72,10 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
       initialLocation: _pickedLocation,
     );
     if (picked != null) {
-      setState(() => _pickedLocation = picked);
+      setState(() {
+        _pickedLocation = picked;
+        if (picked.landmark != null) _landmarkController.text = picked.landmark!;
+      });
     }
   }
 
@@ -94,6 +98,7 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
           country: 'Nepal',
           latitude: location.latitude,
           longitude: location.longitude,
+          placeNodeId: location.placeNodeId,
           isDefault: _isDefault,
         );
       } else {
@@ -106,6 +111,7 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
           country: 'Nepal',
           latitude: location.latitude,
           longitude: location.longitude,
+          placeNodeId: location.placeNodeId,
           isDefault: _isDefault,
         );
       }

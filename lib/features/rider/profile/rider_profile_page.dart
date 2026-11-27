@@ -10,6 +10,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/theme_provider.dart';
 import '../../../widgets/app_text_field.dart';
 import '../../../widgets/sheet_header.dart';
+import '../../account/privacy_account_page.dart';
 
 class RiderProfilePage extends ConsumerStatefulWidget {
   const RiderProfilePage({super.key});
@@ -257,6 +258,22 @@ class _RiderProfilePageState extends ConsumerState<RiderProfilePage> {
                   const SizedBox(height: 10),
                   const _ThemeModeSelector(),
                   const SizedBox(height: 24),
+                  _ActionTile(
+                    icon: LucideIcons.lifeBuoy,
+                    label: 'Help & support',
+                    onTap: () => openExternalUrl(context, supportUrl),
+                  ),
+                  const SizedBox(height: 10),
+                  _ActionTile(
+                    icon: LucideIcons.userCog,
+                    label: 'Privacy & account',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const PrivacyAccountPage(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   _ActionTile(
                     icon: LucideIcons.logOut,
                     label: 'Log out',

@@ -29,9 +29,16 @@ import '../../widgets/location_picker.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/sheet_header.dart';
 import '../home/saved_addresses_page.dart';
+import '../../data/contacts_repository.dart';
+import '../../models/contact.dart' as saved;
+import '../contacts/contact_utils.dart' show contactPicked;
+import '../contacts/saved_contact_picker.dart';
 
 class CreateOrderSheet extends ConsumerStatefulWidget {
-  const CreateOrderSheet({super.key});
+  const CreateOrderSheet({super.key, this.initialContact});
+
+  /// Prefills the receiver from a saved contact ("Send" on a contact).
+  final saved.Contact? initialContact;
 
   @override
   ConsumerState<CreateOrderSheet> createState() => _CreateOrderSheetState();
@@ -184,6 +191,33 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
   bool _estimating = false;
   bool _submitting = false;
   OrderPayer _payer = OrderPayer.sender;
+  saved.Contact? _selectedContact;
+  bool _saveContact = true;
+  bool _updateContactAddress = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = widget.initialContact;
+    if (c != null) _applySavedContact(c);
+  }
+
+  void _applySavedContact(saved.Contact c) {
+    _selectedContact = c;
+    _phoneController.text = c.phoneNumber;
+    _nameController.text = c.name;
+    _emailController.text = c.email ?? '';
+    final loc = contactPicked(c);
+    if (loc != null) _deliveryLocation = loc;
+    _updateContactAddress = false;
+  }
+
+  Future<void> _pickSavedContact() async {
+    final c = await pickSavedContact(context);
+    if (c == null || !mounted) return;
+    setState(() => _applySavedContact(c));
+    _scheduleEstimate();
+  }
 
   @override
   void dispose() {
@@ -213,6 +247,17 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
       case _PickupMode.custom:
         final custom = _customPickupLocation;
         return custom == null ? null : (custom.latitude, custom.longitude);
+    }
+  }
+
+  String? get _pickupPlaceNodeId {
+    switch (_pickupMode) {
+      case _PickupMode.shopDefault:
+        return ref.read(authControllerProvider).user?.shopLocation?.placeNodeId;
+      case _PickupMode.saved:
+        return _selectedSavedLocation?.placeNodeId;
+      case _PickupMode.custom:
+        return _customPickupLocation?.placeNodeId;
     }
   }
 
@@ -320,6 +365,9 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
 
   void _onPhoneChanged(String value) {
     _lookupDebounce?.cancel();
+    if (_selectedContact != null && value.trim() != _selectedContact!.phoneNumber) {
+      setState(() => _selectedContact = null);
+    }
     if (!isValidNepaliMobileNumber(value)) return;
     _lookupDebounce = Timer(
       const Duration(milliseconds: 500),
@@ -330,6 +378,15 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
   Future<void> _lookup(String localNumber) async {
     setState(() => _looking = true);
     try {
+      if (_selectedContact?.phoneNumber != localNumber) {
+        final contact = await ref.read(contactsRepositoryProvider).byPhone(localNumber).catchError((_) => null);
+        if (!mounted) return;
+        if (contact != null) {
+          setState(() => _applySavedContact(contact));
+          _scheduleEstimate();
+          return;
+        }
+      }
       final result = await ref.read(userRepositoryProvider).lookup(localNumber);
       if (!mounted) return;
       if (result.exists) {
@@ -468,6 +525,8 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
               totalWeightKg: totalWeight,
               hasDangerousGoods: _packages.any((p) => p.isDangerous),
               deliveryType: _deliveryType,
+              pickupPlaceNodeId: _pickupPlaceNodeId,
+              deliveryPlaceNodeId: delivery.placeNodeId,
             ),
           );
       if (!mounted) return;
@@ -525,6 +584,8 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
                         custom.address ?? custom.name ?? 'Pickup location',
                     latitude: custom.latitude,
                     longitude: custom.longitude,
+                    landmark: custom.landmark,
+                    placeNodeId: custom.placeNodeId,
                   )
                 : null,
             pickupContactName: _pickupContactNameController.text.trim().isEmpty
@@ -554,6 +615,8 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
                   delivery.address ?? delivery.name ?? 'Delivery location',
               latitude: delivery.latitude,
               longitude: delivery.longitude,
+              landmark: delivery.landmark,
+              placeNodeId: delivery.placeNodeId,
             ),
             packages: _packages
                 .map(
@@ -573,6 +636,8 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
                 .toList(),
             payer: _payer,
             paymentMethod: PaymentMethod.cod,
+            saveContact: _selectedContact == null && _saveContact,
+            updateContactAddress: _selectedContact != null && _updateContactAddress,
           );
       ref.invalidate(ordersProvider(OrderRoleFilter.sent));
       if (!mounted) return;
@@ -679,9 +744,14 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
                                 ),
                               ),
                             IconButton(
+                              onPressed: _pickSavedContact,
+                              icon: const Icon(LucideIcons.bookUser),
+                              tooltip: 'Saved contacts',
+                            ),
+                            IconButton(
                               onPressed: _pickReceiverContact,
                               icon: const Icon(Icons.contacts),
-                              tooltip: 'Choose from contacts',
+                              tooltip: 'Phone contacts',
                             ),
                           ],
                         ),
@@ -705,6 +775,34 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
                       _LocationPickerField(
                         location: _deliveryLocation,
                         onTap: _pickDeliveryLocation,
+                      ),
+                      if (_selectedContact != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            'Saved contact: ${_selectedContact!.displayName}'
+                            '${_selectedContact!.orderCount > 0 ? ' · ${_selectedContact!.orderCount} sent before' : ''}',
+                            style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 13),
+                          ),
+                        ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        value: _selectedContact == null ? _saveContact : _updateContactAddress,
+                        onChanged: (v) => setState(() {
+                          if (_selectedContact == null) {
+                            _saveContact = v;
+                          } else {
+                            _updateContactAddress = v;
+                          }
+                        }),
+                        title: Text(
+                          _selectedContact == null
+                              ? 'Save receiver to my contacts'
+                              : _selectedContact!.location == null
+                              ? 'Save this address to the contact'
+                              : "Update the contact's saved address",
+                        ),
                       ),
                       const SizedBox(height: 24),
                       Text(

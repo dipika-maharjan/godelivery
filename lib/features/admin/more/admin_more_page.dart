@@ -6,9 +6,15 @@ import '../../../core/theme/app_theme.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/theme_provider.dart';
 import '../api_keys/api_keys_page.dart';
+import '../messages/admin_messages_page.dart';
+import '../access/admin_access_page.dart';
+import '../locations/admin_locations_page.dart';
+import '../../../data/admin_access_repository.dart';
 import '../pricing/admin_pricing_rules_page.dart';
 import '../users/admin_users_page.dart';
+import '../contacts/admin_contacts_page.dart';
 import '../warehouses/admin_warehouses_page.dart';
+import '../reports/admin_reports_page.dart';
 
 class AdminMorePage extends ConsumerWidget {
   const AdminMorePage({super.key});
@@ -42,6 +48,18 @@ class AdminMorePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
     final user = auth.user;
+    final access = ref.watch(adminAccessProvider).value;
+    bool can(String p) => access == null || access.can(p);
+    Widget tile(bool show, IconData icon, String label, Widget Function() page) => show
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _ActionTile(
+              icon: icon,
+              label: label,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page())),
+            ),
+          )
+        : const SizedBox.shrink();
 
     return SafeArea(
       child: ListView(
@@ -88,7 +106,10 @@ class AdminMorePage extends ConsumerWidget {
                         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                       ),
                       Text(
-                        user?.phoneNumber ?? '',
+                        [
+                          user?.phoneNumber ?? '',
+                          if (access != null) access.isSuperAdmin ? 'Super admin' : (access.roleName ?? 'Admin'),
+                        ].join(' · '),
                         style: TextStyle(color: context.colors.textMuted, fontSize: 12.5),
                       ),
                     ],
@@ -98,30 +119,14 @@ class AdminMorePage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 20),
-          _ActionTile(
-            icon: LucideIcons.warehouse,
-            label: 'Warehouses',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const AdminWarehousesPage()),
-            ),
-          ),
-          const SizedBox(height: 10),
-          _ActionTile(
-            icon: LucideIcons.receipt,
-            label: 'Pricing rules',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const AdminPricingRulesPage()),
-            ),
-          ),
-          const SizedBox(height: 10),
-          _ActionTile(
-            icon: LucideIcons.users,
-            label: 'Users',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const AdminUsersPage()),
-            ),
-          ),
-          const SizedBox(height: 10),
+          tile(can('broadcasts:read'), LucideIcons.megaphone, 'Messages (push / SMS)', () => const AdminMessagesPage()),
+          tile(can('places:read') || can('location_settings:read'), LucideIcons.listTree, 'Location lists & rates', () => const AdminLocationsPage()),
+          tile(can('warehouses:read'), LucideIcons.warehouse, 'Warehouses', () => const AdminWarehousesPage()),
+          tile(can('pricing:read'), LucideIcons.receipt, 'Pricing rules', () => const AdminPricingRulesPage()),
+          tile(can('users:read'), LucideIcons.users, 'Users', () => const AdminUsersPage()),
+          tile(can('contacts:read'), LucideIcons.bookUser, 'Customer contacts', () => const AdminContactsPage()),
+          tile(can('reports:read'), LucideIcons.flag, 'User reports', () => const AdminReportsPage()),
+          tile(can('rbac:read'), LucideIcons.shieldCheck, 'Admin access', () => const AdminAccessPage()),
           _ActionTile(
             icon: LucideIcons.key,
             label: 'API keys',

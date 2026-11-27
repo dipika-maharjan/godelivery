@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../contacts/recurring_schedule_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -19,6 +20,7 @@ import '../../widgets/location_picker.dart';
 import '../../widgets/package_flags_row.dart';
 import '../../widgets/package_images_row.dart';
 import '../../widgets/pdf_viewer_page.dart';
+import '../account/report_problem_sheet.dart';
 
 const _trackingWebBaseUrl = 'https://godelivery.godokan.com/track';
 
@@ -45,6 +47,20 @@ class OrderDetailPage extends ConsumerWidget {
                   subject: 'GoDelivery tracking',
                 ),
                 icon: const Icon(LucideIcons.share2),
+              ),
+              ReportProblemButton(
+                orderId: value.id,
+                targets: [
+                  const ReportTarget('ORDER', 'This shipment'),
+                  if (value.deliveryRider != null || value.pickupRider != null)
+                    const ReportTarget('RIDER', 'The rider'),
+                  ReportTarget(
+                    'USER',
+                    value.senderId == ref.read(authControllerProvider).user?.id
+                        ? 'The receiver'
+                        : 'The sender',
+                  ),
+                ],
               ),
             ],
             orElse: () => const [],
@@ -144,6 +160,7 @@ class _OrderDetailBodyState extends ConsumerState<_OrderDetailBody> {
         latitude: current.latitude,
         longitude: current.longitude,
         address: current.addressLine,
+        placeNodeId: current.placeNodeId,
         name: current.label,
       ),
     );
@@ -159,6 +176,8 @@ class _OrderDetailBodyState extends ConsumerState<_OrderDetailBody> {
               addressLine: picked.address ?? picked.name ?? 'Pickup location',
               latitude: picked.latitude,
               longitude: picked.longitude,
+              landmark: picked.landmark,
+              placeNodeId: picked.placeNodeId,
             ),
           );
       ref.invalidate(orderDetailProvider(widget.order.id));
@@ -258,6 +277,26 @@ class _OrderDetailBodyState extends ConsumerState<_OrderDetailBody> {
               order.pickupContactName,
               order.pickupContactPhone,
             ].whereType<String>().join(' · '),
+          ),
+        ],
+        if (order.senderId == currentUserId) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            icon: const Icon(LucideIcons.repeat, size: 18),
+            label: const Text('Make recurring'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            onPressed: () async {
+              final saved = await showRecurringScheduleSheet(
+                context,
+                fromOrderId: order.id,
+                defaultName: 'To ${order.receiverName}',
+              );
+              if (saved != null && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Scheduled: ${saved.scheduleText}')),
+                );
+              }
+            },
           ),
         ],
         if (_canCancel(currentUserId)) ...[

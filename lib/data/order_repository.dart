@@ -104,6 +104,11 @@ class OrderRepository {
     int pageSize = 20,
     OrderStatus? status,
     String? search,
+    String? receiverPhone,
+    String? senderPhone,
+    String? phone,
+    String? contactId,
+    String? recurringOrderId,
   }) async {
     try {
       final response = await _dio.get(
@@ -114,6 +119,11 @@ class OrderRepository {
           'pageSize': pageSize,
           if (status != null) 'status': orderStatusToJson(status),
           if (search != null && search.isNotEmpty) 'search': search,
+          if (receiverPhone != null) 'receiverPhone': receiverPhone,
+          if (senderPhone != null) 'senderPhone': senderPhone,
+          if (phone != null) 'phone': phone,
+          if (contactId != null) 'contactId': contactId,
+          if (recurringOrderId != null) 'recurringOrderId': recurringOrderId,
         },
       );
       return Paginated.fromJson(
@@ -207,11 +217,15 @@ class OrderRepository {
     PaymentMethod paymentMethod = PaymentMethod.cod,
     double? codAmount,
     String? remarks,
+    bool saveContact = false,
+    bool updateContactAddress = false,
   }) async {
     try {
       final response = await _dio.post(
         '/orders',
         data: {
+          if (saveContact) 'saveContact': true,
+          if (updateContactAddress) 'updateContactAddress': true,
           if (senderName != null) 'senderName': senderName,
           if (senderPhoneNumber != null) 'senderPhoneNumber': senderPhoneNumber,
           if (senderEmail != null && senderEmail.isNotEmpty)

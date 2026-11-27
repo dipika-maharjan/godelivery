@@ -19,6 +19,8 @@ class EstimateRequest {
     required this.totalWeightKg,
     this.hasDangerousGoods = false,
     this.deliveryType = DeliveryType.normal,
+    this.pickupPlaceNodeId,
+    this.deliveryPlaceNodeId,
   });
 
   final Coordinates pickup;
@@ -26,6 +28,8 @@ class EstimateRequest {
   final double totalWeightKg;
   final bool hasDangerousGoods;
   final DeliveryType deliveryType;
+  final String? pickupPlaceNodeId;
+  final String? deliveryPlaceNodeId;
 
   Map<String, dynamic> toJson() => {
     'pickup': pickup.toJson(),
@@ -33,6 +37,8 @@ class EstimateRequest {
     'totalWeightKg': totalWeightKg,
     'hasDangerousGoods': hasDangerousGoods,
     'deliveryType': deliveryTypeToJson(deliveryType),
+    if (pickupPlaceNodeId != null) 'pickupPlaceNodeId': pickupPlaceNodeId,
+    if (deliveryPlaceNodeId != null) 'deliveryPlaceNodeId': deliveryPlaceNodeId,
   };
 }
 

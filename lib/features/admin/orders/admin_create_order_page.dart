@@ -178,19 +178,23 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
     final result = await LocationPicker.pickLocation(
       context,
       initialLocation: pickup ? _pickup : _delivery,
+      allowAll: true,
     );
     if (result == null || !mounted) return;
+    final fromList = result.placeNodeId != null;
     setState(() {
       if (pickup) {
         _pickup = result;
-        if (_pickupAddress.text.trim().isEmpty) {
+        if (fromList || _pickupAddress.text.trim().isEmpty) {
           _pickupAddress.text = result.address ?? result.name ?? '';
         }
+        if (fromList && result.landmark != null) _pickupLandmark.text = result.landmark!;
       } else {
         _delivery = result;
-        if (_deliveryAddress.text.trim().isEmpty) {
+        if (fromList || _deliveryAddress.text.trim().isEmpty) {
           _deliveryAddress.text = result.address ?? result.name ?? '';
         }
+        if (fromList && result.landmark != null) _deliveryLandmark.text = result.landmark!;
       }
     });
     await _estimatePrice();
@@ -225,6 +229,8 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
             longitude: location.longitude,
             name: location.label,
             address: location.addressLine,
+            placeNodeId: location.placeNodeId,
+            landmark: location.landmark,
           );
           _deliveryAddress.text = location.addressLine;
           _deliveryLandmark.text = location.landmark ?? '';
@@ -296,6 +302,8 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
               ),
               hasDangerousGoods: _packages.any((package) => package.dangerous),
               deliveryType: _deliveryType,
+              pickupPlaceNodeId: _pickup!.placeNodeId,
+              deliveryPlaceNodeId: _delivery!.placeNodeId,
             ),
           );
       if (mounted) setState(() => _estimate = result);
@@ -386,6 +394,7 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
               country: _optionalText(_pickupCountry),
               latitude: _pickup!.latitude,
               longitude: _pickup!.longitude,
+              placeNodeId: _pickup!.placeNodeId,
             ),
             pickupContactName: _optionalText(_senderContactName),
             pickupContactPhone: _optionalText(_senderContactPhone),
@@ -417,6 +426,7 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
               country: _optionalText(_deliveryCountry),
               latitude: _delivery!.latitude,
               longitude: _delivery!.longitude,
+              placeNodeId: _delivery!.placeNodeId,
             ),
             packages: _packages
                 .map(

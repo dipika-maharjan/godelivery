@@ -44,6 +44,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         latitude: shopLocation.latitude,
         longitude: shopLocation.longitude,
         address: shopLocation.addressLine,
+        placeNodeId: shopLocation.placeNodeId,
       );
       _city = shopLocation.city ?? NepalGeo.defaultCity;
       _province = shopLocation.state ?? NepalGeo.defaultProvince;
@@ -95,6 +96,8 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                     country: 'Nepal',
                     latitude: location.latitude,
                     longitude: location.longitude,
+                    landmark: location.landmark,
+                    placeNodeId: location.placeNodeId,
                   ),
           );
       await ref.read(authControllerProvider.notifier).refreshMe();

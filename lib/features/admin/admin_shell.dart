@@ -11,6 +11,7 @@ import 'more/admin_more_page.dart';
 import 'orders/admin_orders_page.dart';
 import 'payouts/admin_payouts_page.dart';
 import 'riders/admin_riders_page.dart';
+import 'widgets/admin_gate.dart';
 
 enum AdminTab { orders, riders, payouts, more }
 
@@ -58,9 +59,9 @@ class _AdminShellState extends ConsumerState<AdminShell> {
             controller: _pageController,
             onPageChanged: (index) => setState(() => _tab = AdminTab.values[index]),
             children: const [
-              AdminOrdersPage(),
-              AdminRidersPage(),
-              AdminPayoutsPage(),
+              AdminGate(permission: 'orders:read', what: 'orders', child: AdminOrdersPage()),
+              AdminGate(permission: 'riders:read', what: 'riders', child: AdminRidersPage()),
+              AdminGate(permission: 'payouts:read', what: 'payouts', child: AdminPayoutsPage()),
               AdminMorePage(),
             ],
           ),

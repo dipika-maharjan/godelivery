@@ -40,6 +40,7 @@ class _WarehouseFormPageState extends ConsumerState<WarehouseFormPage> {
         latitude: existing.location.latitude,
         longitude: existing.location.longitude,
         address: existing.location.addressLine,
+        placeNodeId: existing.location.placeNodeId,
       );
       _isActive = existing.isActive;
     }
@@ -58,6 +59,7 @@ class _WarehouseFormPageState extends ConsumerState<WarehouseFormPage> {
     final picked = await LocationPicker.pickLocation(
       context,
       initialLocation: _pickedLocation,
+      allowAll: true,
     );
     if (picked != null) setState(() => _pickedLocation = picked);
   }
@@ -70,6 +72,8 @@ class _WarehouseFormPageState extends ConsumerState<WarehouseFormPage> {
       addressLine: location.address ?? location.name ?? 'Warehouse location',
       latitude: location.latitude,
       longitude: location.longitude,
+      landmark: location.landmark,
+      placeNodeId: location.placeNodeId,
     );
     try {
       final repo = ref.read(warehousesRepositoryProvider);

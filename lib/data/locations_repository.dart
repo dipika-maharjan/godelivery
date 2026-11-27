@@ -37,6 +37,7 @@ class LocationsRepository {
     String? country,
     required double latitude,
     required double longitude,
+    String? placeNodeId,
     bool? isDefault,
   }) async {
     try {
@@ -52,6 +53,7 @@ class LocationsRepository {
           if (country != null) 'country': country,
           'latitude': latitude,
           'longitude': longitude,
+          if (placeNodeId != null) 'placeNodeId': placeNodeId,
           if (isDefault != null) 'isDefault': isDefault,
         },
       );
@@ -72,6 +74,7 @@ class LocationsRepository {
     String? country,
     double? latitude,
     double? longitude,
+    String? placeNodeId,
     bool? isDefault,
   }) async {
     try {
@@ -87,6 +90,7 @@ class LocationsRepository {
           if (country != null) 'country': country,
           if (latitude != null) 'latitude': latitude,
           if (longitude != null) 'longitude': longitude,
+          if (placeNodeId != null) 'placeNodeId': placeNodeId,
           if (isDefault != null) 'isDefault': isDefault,
         },
       );

@@ -1,0 +1,247 @@
+/// Admin-built location list ("pick from list"), see `GET /places/public`.
+class PlaceLevel {
+  const PlaceLevel({
+    required this.depth,
+    required this.name,
+    required this.isVisible,
+    required this.isRequired,
+  });
+
+  factory PlaceLevel.fromJson(Map<String, dynamic> json) => PlaceLevel(
+        depth: (json['depth'] as num).toInt(),
+        name: json['name'] as String,
+        isVisible: json['isVisible'] as bool? ?? true,
+        isRequired: json['isRequired'] as bool? ?? false,
+      );
+
+  final int depth;
+  final String name;
+  final bool isVisible;
+  final bool isRequired;
+
+  PlaceLevel copyWith({String? name, bool? isVisible, bool? isRequired, int? depth}) => PlaceLevel(
+        depth: depth ?? this.depth,
+        name: name ?? this.name,
+        isVisible: isVisible ?? this.isVisible,
+        isRequired: isRequired ?? this.isRequired,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'depth': depth,
+        'name': name,
+        'isVisible': isVisible,
+        'isRequired': isRequired,
+      };
+}
+
+String placeLevelName(List<PlaceLevel> levels, int depth) {
+  for (final l in levels) {
+    if (l.depth == depth) return l.name;
+  }
+  return 'Level ${depth + 1}';
+}
+
+class PublicPlace {
+  const PublicPlace({
+    required this.id,
+    this.parentId,
+    required this.depth,
+    required this.name,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  factory PublicPlace.fromJson(Map<String, dynamic> json) => PublicPlace(
+        id: json['id'] as String,
+        parentId: json['parentId'] as String?,
+        depth: (json['depth'] as num).toInt(),
+        name: json['name'] as String,
+        latitude: (json['latitude'] as num).toDouble(),
+        longitude: (json['longitude'] as num).toDouble(),
+      );
+
+  final String id;
+  final String? parentId;
+  final int depth;
+  final String name;
+  final double latitude;
+  final double longitude;
+}
+
+class PublicPlaces {
+  const PublicPlaces({
+    required this.mapEnabled,
+    required this.listEnabled,
+    required this.landmarkEnabled,
+    required this.landmarkRequired,
+    required this.levels,
+    required this.nodes,
+  });
+
+  factory PublicPlaces.fromJson(Map<String, dynamic> json) {
+    final s = json['settings'] as Map<String, dynamic>;
+    return PublicPlaces(
+      mapEnabled: s['mapEnabled'] as bool,
+      listEnabled: s['listEnabled'] as bool,
+      landmarkEnabled: s['landmarkEnabled'] as bool,
+      landmarkRequired: s['landmarkRequired'] as bool,
+      levels: (json['levels'] as List).map((e) => PlaceLevel.fromJson(e as Map<String, dynamic>)).toList(),
+      nodes: (json['nodes'] as List).map((e) => PublicPlace.fromJson(e as Map<String, dynamic>)).toList(),
+    );
+  }
+
+  /// Used when the settings can't be loaded: behave like before (map only).
+  static const fallback = PublicPlaces(
+    mapEnabled: true,
+    listEnabled: false,
+    landmarkEnabled: true,
+    landmarkRequired: false,
+    levels: [],
+    nodes: [],
+  );
+
+  final bool mapEnabled;
+  final bool listEnabled;
+  final bool landmarkEnabled;
+  final bool landmarkRequired;
+  final List<PlaceLevel> levels;
+  final List<PublicPlace> nodes;
+}
+
+/// Admin view of one place (row in the list editor).
+class PlaceNode {
+  const PlaceNode({
+    required this.id,
+    this.parentId,
+    required this.depth,
+    required this.name,
+    this.code,
+    required this.sortOrder,
+    this.price,
+    this.latitude,
+    this.longitude,
+    required this.isActive,
+  });
+
+  factory PlaceNode.fromJson(Map<String, dynamic> json) => PlaceNode(
+        id: json['id'] as String,
+        parentId: json['parentId'] as String?,
+        depth: (json['depth'] as num).toInt(),
+        name: json['name'] as String,
+        code: json['code'] as String?,
+        sortOrder: (json['sortOrder'] as num).toInt(),
+        price: (json['price'] as num?)?.toDouble(),
+        latitude: (json['latitude'] as num?)?.toDouble(),
+        longitude: (json['longitude'] as num?)?.toDouble(),
+        isActive: json['isActive'] as bool,
+      );
+
+  final String id;
+  final String? parentId;
+  final int depth;
+  final String name;
+  final String? code;
+  final int sortOrder;
+  final double? price;
+  final double? latitude;
+  final double? longitude;
+  final bool isActive;
+}
+
+enum PlacePricingMode {
+  center('CENTER', 'From one centre', 'Each place has its own rate; blank inherits the parent.'),
+  route('ROUTE', 'Between places', 'Rate per pair of places; falls back to the place rate.'),
+  off('OFF', 'Map distance', 'The list only fills the address.');
+
+  const PlacePricingMode(this.json, this.label, this.hint);
+  final String json;
+  final String label;
+  final String hint;
+
+  static PlacePricingMode fromJson(String v) =>
+      PlacePricingMode.values.firstWhere((m) => m.json == v, orElse: () => PlacePricingMode.center);
+}
+
+enum PlaceCenterCombine {
+  deliveryOnly('DELIVERY_ONLY', "Delivery place's rate"),
+  sum('SUM', 'Pickup + delivery'),
+  max('MAX', 'Higher of the two');
+
+  const PlaceCenterCombine(this.json, this.label);
+  final String json;
+  final String label;
+
+  static PlaceCenterCombine fromJson(String v) =>
+      PlaceCenterCombine.values.firstWhere((m) => m.json == v, orElse: () => PlaceCenterCombine.deliveryOnly);
+}
+
+class LocationSettings {
+  const LocationSettings({
+    required this.mapEnabled,
+    required this.listEnabled,
+    required this.landmarkEnabled,
+    required this.landmarkRequired,
+    required this.pricingMode,
+    required this.centerCombine,
+    required this.includedWeightKg,
+    required this.extraPerKg,
+  });
+
+  factory LocationSettings.fromJson(Map<String, dynamic> json) => LocationSettings(
+        mapEnabled: json['mapEnabled'] as bool,
+        listEnabled: json['listEnabled'] as bool,
+        landmarkEnabled: json['landmarkEnabled'] as bool,
+        landmarkRequired: json['landmarkRequired'] as bool,
+        pricingMode: PlacePricingMode.fromJson(json['pricingMode'] as String),
+        centerCombine: PlaceCenterCombine.fromJson(json['centerCombine'] as String),
+        includedWeightKg: (json['includedWeightKg'] as num).toDouble(),
+        extraPerKg: (json['extraPerKg'] as num).toDouble(),
+      );
+
+  final bool mapEnabled;
+  final bool listEnabled;
+  final bool landmarkEnabled;
+  final bool landmarkRequired;
+  final PlacePricingMode pricingMode;
+  final PlaceCenterCombine centerCombine;
+  final double includedWeightKg;
+  final double extraPerKg;
+}
+
+class PlacesAdmin {
+  const PlacesAdmin({required this.settings, required this.levels, required this.nodes});
+
+  factory PlacesAdmin.fromJson(Map<String, dynamic> json) => PlacesAdmin(
+        settings: LocationSettings.fromJson(json['settings'] as Map<String, dynamic>),
+        levels: (json['levels'] as List).map((e) => PlaceLevel.fromJson(e as Map<String, dynamic>)).toList(),
+        nodes: (json['nodes'] as List).map((e) => PlaceNode.fromJson(e as Map<String, dynamic>)).toList(),
+      );
+
+  final LocationSettings settings;
+  final List<PlaceLevel> levels;
+  final List<PlaceNode> nodes;
+}
+
+class PlaceRoute {
+  const PlaceRoute({
+    required this.id,
+    required this.fromNodeId,
+    required this.toNodeId,
+    required this.price,
+    required this.bidirectional,
+  });
+
+  factory PlaceRoute.fromJson(Map<String, dynamic> json) => PlaceRoute(
+        id: json['id'] as String,
+        fromNodeId: json['fromNodeId'] as String,
+        toNodeId: json['toNodeId'] as String,
+        price: (json['price'] as num).toDouble(),
+        bidirectional: json['bidirectional'] as bool,
+      );
+
+  final String id;
+  final String fromNodeId;
+  final String toNodeId;
+  final double price;
+  final bool bidirectional;
+}

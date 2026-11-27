@@ -22,6 +22,7 @@ import '../../../providers/orders_provider.dart';
 import '../../../providers/rider_jobs_provider.dart';
 import '../../../widgets/order_status_chip.dart';
 import '../../../widgets/package_flags_row.dart';
+import '../../account/report_problem_sheet.dart';
 
 const _pickupShareStatuses = {
   OrderStatus.pending,
@@ -50,6 +51,13 @@ class RiderOrderDetailPage extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Delivery'),
         actions: [
+          ReportProblemButton(
+            orderId: orderId,
+            targets: const [
+              ReportTarget('USER', 'The sender or receiver'),
+              ReportTarget('ORDER', 'This shipment'),
+            ],
+          ),
           IconButton(
             tooltip: 'Refresh order',
             onPressed: () => ref.invalidate(orderDetailProvider(orderId)),
