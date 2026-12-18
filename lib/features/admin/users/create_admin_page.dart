@@ -32,28 +32,24 @@ class _CreateAdminPageState extends ConsumerState<CreateAdminPage> {
     super.dispose();
   }
 
-  bool get _isValid =>
-      isValidNepaliMobileNumber(_phoneController.text) &&
-      _nameController.text.trim().isNotEmpty;
+  bool get _isValid => isValidNepaliMobileNumber(_phoneController.text) && _nameController.text.trim().isNotEmpty;
 
   Future<void> _submit() async {
     if (!_isValid || _submitting) return;
     setState(() => _submitting = true);
     try {
-      await ref.read(adminUsersRepositoryProvider).createAdmin(
+      await ref
+          .read(adminUsersRepositoryProvider)
+          .createAdmin(
             phoneNumber: _phoneController.text.trim(),
             name: _nameController.text.trim(),
-            email: _emailController.text.trim().isEmpty
-                ? null
-                : _emailController.text.trim(),
+            email: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
           );
       await ref.read(adminUsersProvider.notifier).refresh();
       if (!mounted) return;
       Navigator.of(context).pop();
     } catch (e) {
-      final message = e is ApiException
-          ? e.message
-          : 'Could not create the admin account. Please try again.';
+      final message = e is ApiException ? e.message : 'Could not create the admin account. Please try again.';
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     } finally {
@@ -75,10 +71,7 @@ class _CreateAdminPageState extends ConsumerState<CreateAdminPage> {
               label: 'Phone number',
               hint: '98XXXXXXXX',
               keyboardType: TextInputType.phone,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(10),
-              ],
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
               maxLength: 10,
               helperText: '10 digits, starting with 98, 97, or 96',
               prefix: const Padding(
@@ -98,18 +91,9 @@ class _CreateAdminPageState extends ConsumerState<CreateAdminPage> {
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 12),
-            AppTextField(
-              controller: _emailController,
-              label: 'Email (optional)',
-              keyboardType: TextInputType.emailAddress,
-            ),
+            AppTextField(controller: _emailController, label: 'Email (optional)', keyboardType: TextInputType.emailAddress),
             const SizedBox(height: 32),
-            PrimaryButton(
-              label: 'Create admin account',
-              enabled: _isValid,
-              loading: _submitting,
-              onPressed: _submit,
-            ),
+            PrimaryButton(label: 'Create admin account', enabled: _isValid, loading: _submitting, onPressed: _submit),
           ],
         ),
       ),

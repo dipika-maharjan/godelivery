@@ -59,6 +59,9 @@ class Rider {
     required this.isActive,
     this.currentLocation,
     required this.createdAt,
+    this.canAddLandmarks = false,
+    this.canShowPaymentQr = true,
+    this.liveLocationOn = false,
   });
 
   factory Rider.fromJson(Map<String, dynamic> json) {
@@ -76,9 +79,17 @@ class Rider {
               json['currentLocation'] as Map<String, dynamic>,
             ),
       createdAt: DateTime.parse(json['createdAt'] as String),
+      canAddLandmarks: json['canAddLandmarks'] as bool? ?? false,
+      canShowPaymentQr: json['canShowPaymentQr'] as bool? ?? true,
+      liveLocationOn: json['liveLocationOn'] as bool? ?? false,
     );
   }
 
+  final bool canAddLandmarks;
+
+  /// Admin lets this rider show the payment QR to senders/receivers.
+  final bool canShowPaymentQr;
+  final bool liveLocationOn;
   final String id;
   final String name;
   final String phoneNumber;

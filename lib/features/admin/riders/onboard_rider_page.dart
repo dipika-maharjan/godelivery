@@ -34,29 +34,25 @@ class _OnboardRiderPageState extends ConsumerState<OnboardRiderPage> {
     super.dispose();
   }
 
-  bool get _isValid =>
-      isValidNepaliMobileNumber(_phoneController.text) &&
-      _nameController.text.trim().isNotEmpty;
+  bool get _isValid => isValidNepaliMobileNumber(_phoneController.text) && _nameController.text.trim().isNotEmpty;
 
   Future<void> _submit() async {
     if (!_isValid || _submitting) return;
     setState(() => _submitting = true);
     try {
-      await ref.read(ridersRepositoryProvider).onboard(
+      await ref
+          .read(ridersRepositoryProvider)
+          .onboard(
             phoneNumber: _phoneController.text.trim(),
             name: _nameController.text.trim(),
             vehicleType: _vehicleType,
-            vehiclePlateNumber: _plateController.text.trim().isEmpty
-                ? null
-                : _plateController.text.trim(),
+            vehiclePlateNumber: _plateController.text.trim().isEmpty ? null : _plateController.text.trim(),
           );
       await ref.read(adminRidersProvider.notifier).refresh();
       if (!mounted) return;
       Navigator.of(context).pop();
     } catch (e) {
-      final message = e is ApiException
-          ? e.message
-          : 'Could not onboard the rider. Please try again.';
+      final message = e is ApiException ? e.message : 'Could not onboard the rider. Please try again.';
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     } finally {
@@ -78,10 +74,7 @@ class _OnboardRiderPageState extends ConsumerState<OnboardRiderPage> {
               label: 'Phone number',
               hint: '98XXXXXXXX',
               keyboardType: TextInputType.phone,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(10),
-              ],
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
               maxLength: 10,
               helperText: '10 digits, starting with 98, 97, or 96',
               prefix: const Padding(
@@ -102,25 +95,16 @@ class _OnboardRiderPageState extends ConsumerState<OnboardRiderPage> {
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 16),
-            Text(
-              'Vehicle type',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 13),
-            ),
+            Text('Vehicle type', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 13)),
             const SizedBox(height: 6),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: context.colors.cardAlt,
-                borderRadius: BorderRadius.circular(14),
-              ),
+              decoration: BoxDecoration(color: context.colors.cardAlt, borderRadius: BorderRadius.circular(14)),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<VehicleType>(
                   value: _vehicleType,
                   isExpanded: true,
-                  items: [
-                    for (final type in VehicleType.values)
-                      DropdownMenuItem(value: type, child: Text(vehicleTypeLabel(type))),
-                  ],
+                  items: [for (final type in VehicleType.values) DropdownMenuItem(value: type, child: Text(vehicleTypeLabel(type)))],
                   onChanged: (value) {
                     if (value != null) setState(() => _vehicleType = value);
                   },
@@ -135,12 +119,7 @@ class _OnboardRiderPageState extends ConsumerState<OnboardRiderPage> {
               textCapitalization: TextCapitalization.characters,
             ),
             const SizedBox(height: 32),
-            PrimaryButton(
-              label: 'Onboard rider',
-              enabled: _isValid,
-              loading: _submitting,
-              onPressed: _submit,
-            ),
+            PrimaryButton(label: 'Onboard rider', enabled: _isValid, loading: _submitting, onPressed: _submit),
           ],
         ),
       ),

@@ -90,4 +90,14 @@ class PayoutsRepository {
       throw ApiException.fromDioException(e);
     }
   }
+
+  /// Admin list with any `/payouts` filter/sort params.
+  Future<Paginated<Payout>> query(Map<String, dynamic> params) async {
+    try {
+      final response = await _dio.get('/payouts', queryParameters: params);
+      return Paginated.fromJson(response.data as Map<String, dynamic>, Payout.fromJson);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
 }

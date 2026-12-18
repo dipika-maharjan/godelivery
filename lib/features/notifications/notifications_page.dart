@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/network/api_exception.dart';
@@ -11,6 +10,7 @@ import '../../models/notification.dart';
 import '../../models/user.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/notifications_provider.dart';
+import '../../core/utils/date_format.dart';
 
 class NotificationsPage extends ConsumerWidget {
   const NotificationsPage({super.key});
@@ -139,7 +139,7 @@ class _NotificationTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    DateFormat('MMM d, h:mm a').format(notification.createdAt),
+                    formatDateTime(notification.createdAt),
                     style: TextStyle(
                       color: context.colors.textMuted,
                       fontSize: 11,

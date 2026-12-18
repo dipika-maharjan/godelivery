@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/network/api_exception.dart';
@@ -10,12 +9,31 @@ import '../../../models/admin_user.dart';
 import '../../../models/user.dart';
 import '../../../providers/admin_users_provider.dart';
 import '../../../widgets/app_text_field.dart';
+import '../../../widgets/password_field.dart';
 import '../../../widgets/sheet_header.dart';
+import '../api_keys/partner_tokens.dart';
+import '../../../core/utils/date_format.dart';
 
 class AdminUserDetailPage extends ConsumerWidget {
   const AdminUserDetailPage({super.key, required this.userId});
 
   final String userId;
+
+  Future<void> _setPassword(BuildContext context, WidgetRef ref, AdminUserDetail user) async {
+    final password = await showDialog<String>(context: context, builder: (_) => _SetPasswordDialog(name: user.name));
+    if (password == null) return;
+    try {
+      await ref.read(adminUsersRepositoryProvider).setPassword(user.id, password);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Password set. Share it with ${user.name} securely.')),
+      );
+    } catch (e) {
+      final message = e is ApiException ? e.message : 'Could not set the password.';
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
 
   Future<void> _edit(BuildContext context, WidgetRef ref, AdminUserDetail user) async {
     final result = await showModalBottomSheet<_UserEdit>(
@@ -25,12 +43,7 @@ class AdminUserDetailPage extends ConsumerWidget {
     );
     if (result == null) return;
     try {
-      await ref.read(adminUsersRepositoryProvider).updateOne(
-            user.id,
-            name: result.name,
-            shopName: result.shopName,
-            email: result.email,
-          );
+      await ref.read(adminUsersRepositoryProvider).updateOne(user.id, name: result.name, shopName: result.shopName, email: result.email);
       ref.invalidate(adminUserDetailProvider(user.id));
       await ref.read(adminUsersProvider.notifier).refresh();
     } catch (e) {
@@ -47,45 +60,41 @@ class AdminUserDetailPage extends ConsumerWidget {
       appBar: AppBar(title: const Text('Account')),
       body: user.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Text(error is ApiException ? error.message : 'Something went wrong.'),
-        ),
+        error: (error, _) => Center(child: Text(error is ApiException ? error.message : 'Something went wrong.')),
         data: (value) => ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
           children: [
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    value.name,
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-                  ),
+                  child: Text(value.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
                 ),
                 _RoleBadge(role: value.role),
               ],
             ),
             const SizedBox(height: 4),
-            Text(
-              value.phoneNumber,
-              style: TextStyle(color: context.colors.textMuted, fontSize: 13),
-            ),
-            if (value.email != null)
-              Text(
-                value.email!,
-                style: TextStyle(color: context.colors.textMuted, fontSize: 13),
-              ),
-            if (value.shopName != null) ...[
-              const SizedBox(height: 10),
-              _InfoRow(icon: LucideIcons.store, label: value.shopName!),
-            ],
+            Text(value.phoneNumber, style: TextStyle(color: context.colors.textMuted, fontSize: 13)),
+            if (value.email != null) Text(value.email!, style: TextStyle(color: context.colors.textMuted, fontSize: 13)),
+            if (value.shopName != null) ...[const SizedBox(height: 10), _InfoRow(icon: LucideIcons.store, label: value.shopName!)],
             if (value.shopLocation != null) ...[
               const SizedBox(height: 6),
               _InfoRow(icon: LucideIcons.mapPin, label: value.shopLocation!.addressLine),
             ],
             const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: () => _edit(context, ref, value),
-              child: const Text('Edit profile'),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(onPressed: () => _edit(context, ref, value), child: const Text('Edit profile')),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _setPassword(context, ref, value),
+                    icon: const Icon(LucideIcons.keyRound, size: 16),
+                    label: const Text('Set password'),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 20),
             Row(
@@ -113,16 +122,15 @@ class AdminUserDetailPage extends ConsumerWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  _InfoPill(
-                    label: value.riderProfile!.isActive ? 'Active' : 'Suspended',
-                  ),
-                  _InfoPill(
-                    label: value.riderProfile!.isAvailable ? 'Available' : 'Unavailable',
-                  ),
-                  if (value.riderProfile!.vehiclePlateNumber != null)
-                    _InfoPill(label: value.riderProfile!.vehiclePlateNumber!),
+                  _InfoPill(label: value.riderProfile!.isActive ? 'Active' : 'Suspended'),
+                  _InfoPill(label: value.riderProfile!.isAvailable ? 'Available' : 'Unavailable'),
+                  if (value.riderProfile!.vehiclePlateNumber != null) _InfoPill(label: value.riderProfile!.vehiclePlateNumber!),
                 ],
               ),
+            ],
+            if (value.role == UserRole.customer) ...[
+              const SizedBox(height: 20),
+              PartnerTokensSection(userId: value.id),
             ],
             if (value.recentSentOrders.isNotEmpty) ...[
               const SizedBox(height: 20),
@@ -139,6 +147,67 @@ class AdminUserDetailPage extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SetPasswordDialog extends StatefulWidget {
+  const _SetPasswordDialog({required this.name});
+
+  final String name;
+
+  @override
+  State<_SetPasswordDialog> createState() => _SetPasswordDialogState();
+}
+
+class _SetPasswordDialogState extends State<_SetPasswordDialog> {
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+
+  @override
+  void dispose() {
+    _password.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final error = newPasswordError(_password.text) ??
+        (_confirm.text.isNotEmpty && _confirm.text != _password.text ? "Passwords don't match." : null);
+    final valid = _password.text.isNotEmpty && error == null && _confirm.text == _password.text;
+    return AlertDialog(
+      title: Text('Set password for ${widget.name}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PasswordField(
+            controller: _password,
+            label: 'New password',
+            isNewPassword: true,
+            helperText: 'At least $kMinPasswordLength characters',
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          PasswordField(
+            controller: _confirm,
+            label: 'Confirm password',
+            isNewPassword: true,
+            onChanged: (_) => setState(() {}),
+          ),
+          if (_password.text.isNotEmpty && error != null) ...[
+            const SizedBox(height: 8),
+            Text(error, style: const TextStyle(color: AppColors.danger, fontSize: 12.5)),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: valid ? () => Navigator.of(context).pop(_password.text) : null,
+          child: const Text('Set password'),
+        ),
+      ],
     );
   }
 }
@@ -177,12 +246,7 @@ class _EditUserSheetState extends State<_EditUserSheet> {
   Widget build(BuildContext context) {
     return SafeArea(
       child: SingleChildScrollView(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 16,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-        ),
+        padding: EdgeInsets.only(left: 20, right: 20, top: 16, bottom: MediaQuery.of(context).viewInsets.bottom + 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -193,11 +257,7 @@ class _EditUserSheetState extends State<_EditUserSheet> {
             const SizedBox(height: 12),
             AppTextField(controller: _shopNameController, label: 'Shop name'),
             const SizedBox(height: 12),
-            AppTextField(
-              controller: _emailController,
-              label: 'Email',
-              keyboardType: TextInputType.emailAddress,
-            ),
+            AppTextField(controller: _emailController, label: 'Email', keyboardType: TextInputType.emailAddress),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
@@ -205,16 +265,12 @@ class _EditUserSheetState extends State<_EditUserSheet> {
                 onPressed: _nameController.text.trim().isEmpty
                     ? null
                     : () => Navigator.of(context).pop(
-                          _UserEdit(
-                            name: _nameController.text.trim(),
-                            shopName: _shopNameController.text.trim().isEmpty
-                                ? null
-                                : _shopNameController.text.trim(),
-                            email: _emailController.text.trim().isEmpty
-                                ? null
-                                : _emailController.text.trim(),
-                          ),
+                        _UserEdit(
+                          name: _nameController.text.trim(),
+                          shopName: _shopNameController.text.trim().isEmpty ? null : _shopNameController.text.trim(),
+                          email: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
                         ),
+                      ),
                 child: const Text('Save'),
               ),
             ),
@@ -239,10 +295,7 @@ class _RoleBadge extends StatelessWidget {
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: context.colors.cardAlt,
-        borderRadius: BorderRadius.circular(20),
-      ),
+      decoration: BoxDecoration(color: context.colors.cardAlt, borderRadius: BorderRadius.circular(20)),
       child: Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
     );
   }
@@ -261,10 +314,7 @@ class _InfoRow extends StatelessWidget {
         Icon(icon, size: 15, color: context.colors.textMuted),
         const SizedBox(width: 6),
         Expanded(
-          child: Text(
-            label,
-            style: TextStyle(fontSize: 12.5, color: context.colors.textMuted),
-          ),
+          child: Text(label, style: TextStyle(fontSize: 12.5, color: context.colors.textMuted)),
         ),
       ],
     );
@@ -280,10 +330,7 @@ class _InfoPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: context.colors.cardAlt,
-        borderRadius: BorderRadius.circular(20),
-      ),
+      decoration: BoxDecoration(color: context.colors.cardAlt, borderRadius: BorderRadius.circular(20)),
       child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
     );
   }
@@ -330,15 +377,9 @@ class _OrderRow extends StatelessWidget {
           Icon(LucideIcons.package, size: 15, color: context.colors.textMuted),
           const SizedBox(width: 8),
           Expanded(child: Text(order.trackingNumber)),
-          Text(
-            DateFormat('MMM d').format(order.createdAt),
-            style: TextStyle(fontSize: 12, color: context.colors.textMuted),
-          ),
+          Text(formatDateTime(order.createdAt), style: TextStyle(fontSize: 12, color: context.colors.textMuted)),
           const SizedBox(width: 8),
-          Text(
-            '${order.amount} ${order.currency}',
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
-          ),
+          Text('${order.amount} ${order.currency}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
         ],
       ),
     );

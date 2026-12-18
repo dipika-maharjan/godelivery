@@ -34,11 +34,7 @@ class _CreatePayoutPageState extends ConsumerState<CreatePayoutPage> {
   }
 
   Future<void> _pickRider() async {
-    final rider = await showModalBottomSheet<Rider>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => const _RiderPickerSheet(),
-    );
+    final rider = await showModalBottomSheet<Rider>(context: context, isScrollControlled: true, builder: (_) => const _RiderPickerSheet());
     if (rider == null) return;
     setState(() {
       _selectedRider = rider;
@@ -51,20 +47,18 @@ class _CreatePayoutPageState extends ConsumerState<CreatePayoutPage> {
     if (rider == null || _selectedOrderIds.isEmpty || _submitting) return;
     setState(() => _submitting = true);
     try {
-      await ref.read(payoutsRepositoryProvider).create(
+      await ref
+          .read(payoutsRepositoryProvider)
+          .create(
             riderId: rider.id,
             orderIds: _selectedOrderIds.toList(),
-            referenceNote: _noteController.text.trim().isEmpty
-                ? null
-                : _noteController.text.trim(),
+            referenceNote: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
           );
       await ref.read(payoutsProvider.notifier).refresh();
       if (!mounted) return;
       Navigator.of(context).pop();
     } catch (e) {
-      final message = e is ApiException
-          ? e.message
-          : 'Could not create the payout. Please try again.';
+      final message = e is ApiException ? e.message : 'Could not create the payout. Please try again.';
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     } finally {
@@ -82,10 +76,7 @@ class _CreatePayoutPageState extends ConsumerState<CreatePayoutPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Rider',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 13),
-            ),
+            Text('Rider', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 13)),
             const SizedBox(height: 6),
             InkWell(
               onTap: _pickRider,
@@ -93,10 +84,7 @@ class _CreatePayoutPageState extends ConsumerState<CreatePayoutPage> {
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: context.colors.cardAlt,
-                  borderRadius: BorderRadius.circular(14),
-                ),
+                decoration: BoxDecoration(color: context.colors.cardAlt, borderRadius: BorderRadius.circular(14)),
                 child: Row(
                   children: [
                     Icon(LucideIcons.bike, size: 18, color: context.colors.text),
@@ -104,10 +92,7 @@ class _CreatePayoutPageState extends ConsumerState<CreatePayoutPage> {
                     Expanded(
                       child: Text(
                         rider?.name ?? 'Choose a rider',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          color: rider != null ? context.colors.text : context.colors.textMuted,
-                        ),
+                        style: TextStyle(fontSize: 13.5, color: rider != null ? context.colors.text : context.colors.textMuted),
                       ),
                     ),
                     Icon(LucideIcons.chevronRight, size: 18, color: context.colors.textMuted),
@@ -127,19 +112,13 @@ class _CreatePayoutPageState extends ConsumerState<CreatePayoutPage> {
                       data: (data) {
                         if (data.orders.isEmpty) {
                           return Center(
-                            child: Text(
-                              'Nothing owed to this rider right now.',
-                              style: TextStyle(color: context.colors.textMuted),
-                            ),
+                            child: Text('Nothing owed to this rider right now.', style: TextStyle(color: context.colors.textMuted)),
                           );
                         }
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Unpaid deliveries',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
+                            Text('Unpaid deliveries', style: Theme.of(context).textTheme.titleMedium),
                             const SizedBox(height: 8),
                             Expanded(
                               child: ListView.separated(
@@ -211,9 +190,7 @@ class _RiderPickerSheet extends ConsumerWidget {
             const SheetHeader(title: 'Choose a rider'),
             const SizedBox(height: 12),
             ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.5,
-              ),
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.5),
               child: riders.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (_, _) => const Center(child: Text('Could not load riders.')),

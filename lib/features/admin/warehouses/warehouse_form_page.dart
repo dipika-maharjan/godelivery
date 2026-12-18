@@ -52,15 +52,10 @@ class _WarehouseFormPageState extends ConsumerState<WarehouseFormPage> {
     super.dispose();
   }
 
-  bool get _isValid =>
-      _nameController.text.trim().isNotEmpty && _pickedLocation != null;
+  bool get _isValid => _nameController.text.trim().isNotEmpty && _pickedLocation != null;
 
   Future<void> _pickLocation() async {
-    final picked = await LocationPicker.pickLocation(
-      context,
-      initialLocation: _pickedLocation,
-      allowAll: true,
-    );
+    final picked = await LocationPicker.pickLocation(context, initialLocation: _pickedLocation, allowAll: true);
     if (picked != null) setState(() => _pickedLocation = picked);
   }
 
@@ -78,12 +73,7 @@ class _WarehouseFormPageState extends ConsumerState<WarehouseFormPage> {
     try {
       final repo = ref.read(warehousesRepositoryProvider);
       if (_isEditing) {
-        await repo.update(
-          widget.existing!.id,
-          name: _nameController.text.trim(),
-          location: locationInput,
-          isActive: _isActive,
-        );
+        await repo.update(widget.existing!.id, name: _nameController.text.trim(), location: locationInput, isActive: _isActive);
       } else {
         await repo.create(name: _nameController.text.trim(), location: locationInput);
       }
@@ -91,9 +81,7 @@ class _WarehouseFormPageState extends ConsumerState<WarehouseFormPage> {
       if (!mounted) return;
       Navigator.of(context).pop();
     } catch (e) {
-      final message = e is ApiException
-          ? e.message
-          : 'Could not save the warehouse. Please try again.';
+      final message = e is ApiException ? e.message : 'Could not save the warehouse. Please try again.';
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     } finally {
@@ -104,9 +92,7 @@ class _WarehouseFormPageState extends ConsumerState<WarehouseFormPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_isEditing ? 'Edit warehouse' : 'New warehouse'),
-      ),
+      appBar: AppBar(title: Text(_isEditing ? 'Edit warehouse' : 'New warehouse')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
         child: Column(
@@ -120,10 +106,7 @@ class _WarehouseFormPageState extends ConsumerState<WarehouseFormPage> {
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 16),
-            Text(
-              'Location',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 13),
-            ),
+            Text('Location', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 13)),
             const SizedBox(height: 6),
             InkWell(
               onTap: _pickLocation,
@@ -134,9 +117,7 @@ class _WarehouseFormPageState extends ConsumerState<WarehouseFormPage> {
                 decoration: BoxDecoration(
                   color: context.colors.cardAlt,
                   borderRadius: BorderRadius.circular(14),
-                  border: _pickedLocation != null
-                      ? Border.all(color: AppColors.primary, width: 1.5)
-                      : null,
+                  border: _pickedLocation != null ? Border.all(color: AppColors.primary, width: 1.5) : null,
                 ),
                 child: Row(
                   children: [
@@ -144,24 +125,13 @@ class _WarehouseFormPageState extends ConsumerState<WarehouseFormPage> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        _pickedLocation?.address ??
-                            _pickedLocation?.name ??
-                            'Pick the warehouse location on the map',
+                        _pickedLocation?.address ?? _pickedLocation?.name ?? 'Pick the warehouse location on the map',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          color: _pickedLocation != null
-                              ? context.colors.text
-                              : context.colors.textMuted,
-                        ),
+                        style: TextStyle(fontSize: 13.5, color: _pickedLocation != null ? context.colors.text : context.colors.textMuted),
                       ),
                     ),
-                    Icon(
-                      LucideIcons.chevronRight,
-                      size: 18,
-                      color: context.colors.textMuted,
-                    ),
+                    Icon(LucideIcons.chevronRight, size: 18, color: context.colors.textMuted),
                   ],
                 ),
               ),
@@ -170,19 +140,13 @@ class _WarehouseFormPageState extends ConsumerState<WarehouseFormPage> {
               const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: context.colors.cardAlt,
-                  borderRadius: BorderRadius.circular(14),
-                ),
+                decoration: BoxDecoration(color: context.colors.cardAlt, borderRadius: BorderRadius.circular(14)),
                 child: SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _isActive,
                   onChanged: (value) => setState(() => _isActive = value),
                   title: const Text('Active', style: TextStyle(fontSize: 13.5)),
-                  subtitle: const Text(
-                    'Inactive warehouses are skipped for new order routing',
-                    style: TextStyle(fontSize: 11.5),
-                  ),
+                  subtitle: const Text('Inactive warehouses are skipped for new order routing', style: TextStyle(fontSize: 11.5)),
                 ),
               ),
             ],

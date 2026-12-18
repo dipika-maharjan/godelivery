@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/network/api_exception.dart';
@@ -10,6 +9,7 @@ import '../../../data/api_keys_repository.dart';
 import '../../../models/api_key.dart';
 import '../../../providers/admin_users_provider.dart';
 import '../../../widgets/app_text_field.dart';
+import '../../../core/utils/date_format.dart';
 
 class ApiKeysPage extends ConsumerWidget {
   const ApiKeysPage({super.key});
@@ -20,20 +20,10 @@ class ApiKeysPage extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('New API key'),
-        content: AppTextField(
-          controller: nameController,
-          label: 'Name',
-          hint: 'e.g. Warehouse integration',
-        ),
+        content: AppTextField(controller: nameController, label: 'Name', hint: 'e.g. Warehouse integration'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(nameController.text.trim()),
-            child: const Text('Create'),
-          ),
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(context).pop(nameController.text.trim()), child: const Text('Create')),
         ],
       ),
     );
@@ -63,17 +53,12 @@ class ApiKeysPage extends ConsumerWidget {
             TextButton.icon(
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: created.secret));
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('Copied to clipboard.')));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied to clipboard.')));
               },
               icon: const Icon(LucideIcons.copy, size: 16),
               label: const Text('Copy'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Done'),
-            ),
+            FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
           ],
         ),
       );
@@ -91,10 +76,7 @@ class ApiKeysPage extends ConsumerWidget {
         title: const Text('Revoke this key?'),
         content: Text('"${key.name}" will stop working immediately.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Revoke', style: TextStyle(color: AppColors.danger)),
@@ -119,19 +101,11 @@ class ApiKeysPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('API keys'),
-        actions: [
-          IconButton(
-            tooltip: 'Create API key',
-            onPressed: () => _create(context, ref),
-            icon: const Icon(LucideIcons.plus),
-          ),
-        ],
+        actions: [IconButton(tooltip: 'Create API key', onPressed: () => _create(context, ref), icon: const Icon(LucideIcons.plus))],
       ),
       body: keys.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Text(error is ApiException ? error.message : 'Something went wrong.'),
-        ),
+        error: (error, _) => Center(child: Text(error is ApiException ? error.message : 'Something went wrong.')),
         data: (items) {
           if (items.isEmpty) {
             return Center(
@@ -162,28 +136,17 @@ class ApiKeysPage extends ConsumerWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      LucideIcons.key,
-                      size: 18,
-                      color: revoked ? context.colors.textMuted : context.colors.text,
-                    ),
+                    Icon(LucideIcons.key, size: 18, color: revoked ? context.colors.textMuted : context.colors.text),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            key.name,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
+                          Text(key.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                           const SizedBox(height: 2),
                           Text(
                             '${key.keyPrefix}••••••',
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 12,
-                              color: context.colors.textMuted,
-                            ),
+                            style: TextStyle(fontFamily: 'monospace', fontSize: 12, color: context.colors.textMuted),
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -191,13 +154,8 @@ class ApiKeysPage extends ConsumerWidget {
                                 ? 'Revoked'
                                 : key.lastUsedAt == null
                                 ? 'Never used'
-                                : 'Last used ${DateFormat('MMM d, y').format(key.lastUsedAt!)}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: revoked
-                                  ? AppColors.danger
-                                  : context.colors.textMuted,
-                            ),
+                                : 'Last used ${formatDateTime(key.lastUsedAt)}',
+                            style: TextStyle(fontSize: 11.5, color: revoked ? AppColors.danger : context.colors.textMuted),
                           ),
                         ],
                       ),
@@ -205,11 +163,7 @@ class ApiKeysPage extends ConsumerWidget {
                     if (!revoked)
                       IconButton(
                         onPressed: () => _revoke(context, ref, key),
-                        icon: const Icon(
-                          LucideIcons.trash2,
-                          size: 18,
-                          color: AppColors.danger,
-                        ),
+                        icon: const Icon(LucideIcons.trash2, size: 18, color: AppColors.danger),
                       ),
                   ],
                 ),

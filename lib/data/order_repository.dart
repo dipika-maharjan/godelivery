@@ -418,6 +418,70 @@ class OrderRepository {
     }
   }
 
+  /// Photo ([assetId]) and/or payer signature (PNG data URL) as evidence of
+  /// a payment (customer payer or assigned rider).
+  Future<Order> submitPaymentProof(
+    String id, {
+    String? assetId,
+    String? signature,
+    PaymentProofKind kind = PaymentProofKind.deliveryCharge,
+    String? note,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/orders/$id/payment-proofs',
+        data: {
+          if (assetId != null) 'assetId': assetId,
+          if (signature != null) 'signature': signature,
+          'kind': paymentProofKindToJson(kind),
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+      );
+      return Order.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  /// Short-lived URL for a payment proof's photo.
+  Future<String> paymentProofPhotoUrl(String orderId, String proofId) async {
+    try {
+      final response = await _dio.get(
+        '/orders/$orderId/payment-proofs/$proofId/download-url',
+      );
+      return (response.data as Map<String, dynamic>)['url'] as String;
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  /// Customer (sender or receiver) rates one leg's rider; re-posting updates.
+  Future<Order> rateRider(
+    String id, {
+    required OrderLeg leg,
+    required int stars,
+    String? comment,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/orders/$id/rate-rider',
+        data: {
+          'leg': orderLegToJson(leg),
+          'stars': stars,
+          if (comment != null && comment.trim().isNotEmpty)
+            'comment': comment.trim(),
+        },
+      );
+      return Order.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  /// Records a Cash delivery charge as collected (pickup rider when the
+  /// sender pays, delivery rider when the receiver pays).
+  Future<Order> collectPayment(String id) => _post('/orders/$id/collect-payment');
+
   Future<Uint8List> _getPdfBytes(String path) async {
     try {
       final response = await _dio.get<List<int>>(

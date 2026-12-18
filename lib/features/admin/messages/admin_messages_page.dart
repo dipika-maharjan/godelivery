@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../data/broadcasts_repository.dart';
 import '../../../models/broadcast.dart';
 import 'compose_message_page.dart';
+import '../../../core/utils/date_format.dart';
 
 /// Log of admin broadcasts (custom push + bulk SMS) with a compose button.
 class AdminMessagesPage extends ConsumerStatefulWidget {
@@ -55,9 +56,7 @@ class _AdminMessagesPageState extends ConsumerState<AdminMessagesPage> {
   }
 
   Future<void> _compose() async {
-    final sent = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const ComposeMessagePage()),
-    );
+    final sent = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const ComposeMessagePage()));
     if (sent == true) _load();
   }
 
@@ -82,18 +81,16 @@ class _AdminMessagesPageState extends ConsumerState<AdminMessagesPage> {
       _load();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e is ApiException ? e.message : 'Could not remove.')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : 'Could not remove.')));
     }
   }
 
   Color _statusColor(String status) => switch (status) {
-        'SENT' => AppColors.success,
-        'FAILED' => AppColors.danger,
-        'PARTIAL' => Colors.orange,
-        _ => context.colors.textMuted,
-      };
+    'SENT' => AppColors.success,
+    'FAILED' => AppColors.danger,
+    'PARTIAL' => Colors.orange,
+    _ => context.colors.textMuted,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -110,96 +107,82 @@ class _AdminMessagesPageState extends ConsumerState<AdminMessagesPage> {
       body: _error != null && items == null
           ? Center(child: Text(_error!))
           : items == null
-              ? const Center(child: CircularProgressIndicator())
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: items.isEmpty
-                      ? ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: [
-                            const SizedBox(height: 120),
-                            Icon(LucideIcons.megaphone, size: 40, color: context.colors.textMuted),
-                            const SizedBox(height: 12),
-                            Center(
-                              child: Text(
-                                'Nothing sent yet',
-                                style: TextStyle(color: context.colors.textMuted),
-                              ),
-                            ),
-                          ],
-                        )
-                      : ListView.separated(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-                          itemCount: items.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 10),
-                          itemBuilder: (context, i) {
-                            final b = items[i];
-                            final audience = b.audience == BroadcastAudience.specificUsers
-                                ? '${b.userCount} user(s)${b.extraPhoneCount > 0 ? ' + ${b.extraPhoneCount} number(s)' : ''}'
-                                : b.audience.label;
-                            return Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                border: Border.all(color: context.colors.border),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: items.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        const SizedBox(height: 120),
+                        Icon(LucideIcons.megaphone, size: 40, color: context.colors.textMuted),
+                        const SizedBox(height: 12),
+                        Center(
+                          child: Text('Nothing sent yet', style: TextStyle(color: context.colors.textMuted)),
+                        ),
+                      ],
+                    )
+                  : ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, i) {
+                        final b = items[i];
+                        final audience = b.audience == BroadcastAudience.specificUsers
+                            ? '${b.userCount} user(s)${b.extraPhoneCount > 0 ? ' + ${b.extraPhoneCount} number(s)' : ''}'
+                            : b.audience.label;
+                        return Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: context.colors.border),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
                                 children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          b.title,
-                                          style: const TextStyle(fontWeight: FontWeight.w700),
-                                        ),
-                                      ),
-                                      Text(
-                                        b.status,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: _statusColor(b.status),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        icon: Icon(LucideIcons.trash2, size: 16, color: context.colors.textMuted),
-                                        onPressed: () => _delete(b),
-                                      ),
-                                    ],
-                                  ),
-                                  Text(b.body, maxLines: 3, overflow: TextOverflow.ellipsis),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    [
-                                      audience,
-                                      if (b.sendPush) 'Push: ${b.pushDevices} device(s)',
-                                      if (b.sendSms) 'SMS: ${b.smsSent} sent${b.smsFailed > 0 ? ', ${b.smsFailed} failed' : ''}',
-                                    ].join(' · '),
-                                    style: TextStyle(fontSize: 12, color: context.colors.textMuted),
+                                  Expanded(
+                                    child: Text(b.title, style: const TextStyle(fontWeight: FontWeight.w700)),
                                   ),
                                   Text(
-                                    '${MaterialLocalizations.of(context).formatShortDate(b.createdAt.toLocal())} '
-                                    '${TimeOfDay.fromDateTime(b.createdAt.toLocal()).format(context)}'
-                                    '${b.sentByName != null ? ' · ${b.sentByName}' : ''}',
-                                    style: TextStyle(fontSize: 12, color: context.colors.textMuted),
+                                    b.status,
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _statusColor(b.status)),
                                   ),
-                                  if (b.error != null)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 4),
-                                      child: Text(
-                                        b.error!,
-                                        style: const TextStyle(fontSize: 12, color: AppColors.danger),
-                                      ),
-                                    ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: Icon(LucideIcons.trash2, size: 16, color: context.colors.textMuted),
+                                    onPressed: () => _delete(b),
+                                  ),
                                 ],
                               ),
-                            );
-                          },
-                        ),
-                ),
+                              Text(b.body, maxLines: 3, overflow: TextOverflow.ellipsis),
+                              const SizedBox(height: 8),
+                              Text(
+                                [
+                                  audience,
+                                  if (b.sendPush) 'Push: ${b.pushDevices} device(s)',
+                                  if (b.sendSms) 'SMS: ${b.smsSent} sent${b.smsFailed > 0 ? ', ${b.smsFailed} failed' : ''}',
+                                ].join(' · '),
+                                style: TextStyle(fontSize: 12, color: context.colors.textMuted),
+                              ),
+                              Text(
+                                '${formatDateTime(b.createdAt)}'
+                                '${b.sentByName != null ? ' · ${b.sentByName}' : ''}',
+                                style: TextStyle(fontSize: 12, color: context.colors.textMuted),
+                              ),
+                              if (b.error != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(b.error!, style: const TextStyle(fontSize: 12, color: AppColors.danger)),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
     );
   }
 }

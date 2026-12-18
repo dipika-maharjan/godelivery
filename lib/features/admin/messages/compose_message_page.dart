@@ -76,24 +76,15 @@ class _ComposeMessagePageState extends ConsumerState<ComposeMessagePage> {
 
   Future<void> _runSearch() async {
     try {
-      final page = await ref.read(adminUsersRepositoryProvider).listAll(
-            pageSize: 20,
-            role: _roleFilter,
-            search: _search.text.trim(),
-          );
+      final page = await ref.read(adminUsersRepositoryProvider).listAll(pageSize: 20, role: _roleFilter, search: _search.text.trim());
       if (mounted) setState(() => _results = page.data);
     } catch (_) {}
   }
 
-  List<String> get _extraPhones => _phones.text
-      .split(RegExp(r'[\s,;]+'))
-      .map((p) => p.trim())
-      .where((p) => p.isNotEmpty)
-      .toList();
+  List<String> get _extraPhones => _phones.text.split(RegExp(r'[\s,;]+')).map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
 
-  int get _recipientCount => _audience == BroadcastAudience.specificUsers
-      ? _selected.length + (_sendSms ? _extraPhones.length : 0)
-      : (_preview?.recipients ?? 0);
+  int get _recipientCount =>
+      _audience == BroadcastAudience.specificUsers ? _selected.length + (_sendSms ? _extraPhones.length : 0) : (_preview?.recipients ?? 0);
 
   Future<void> _send() async {
     final title = _title.text.trim();
@@ -128,7 +119,9 @@ class _ComposeMessagePageState extends ConsumerState<ComposeMessagePage> {
 
     setState(() => _sending = true);
     try {
-      await ref.read(broadcastsRepositoryProvider).send(
+      await ref
+          .read(broadcastsRepositoryProvider)
+          .send(
             title: title,
             body: body,
             audience: _audience,
@@ -148,8 +141,7 @@ class _ComposeMessagePageState extends ConsumerState<ComposeMessagePage> {
     }
   }
 
-  void _snack(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  void _snack(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   Widget _audienceChip(BroadcastAudience a) {
     final on = a == _audience;
@@ -157,10 +149,7 @@ class _ComposeMessagePageState extends ConsumerState<ComposeMessagePage> {
       label: Text(a.label),
       selected: on,
       selectedColor: AppColors.primary,
-      labelStyle: TextStyle(
-        color: on ? AppColors.onPrimary : context.colors.text,
-        fontWeight: FontWeight.w600,
-      ),
+      labelStyle: TextStyle(color: on ? AppColors.onPrimary : context.colors.text, fontWeight: FontWeight.w600),
       onSelected: (_) {
         setState(() => _audience = a);
         _loadPreview();
@@ -177,8 +166,8 @@ class _ComposeMessagePageState extends ConsumerState<ComposeMessagePage> {
     final parts = smsBody.isEmpty
         ? 0
         : smsBody.length <= single
-            ? 1
-            : (smsBody.length / multi).ceil();
+        ? 1
+        : (smsBody.length / multi).ceil();
 
     return Scaffold(
       appBar: AppBar(title: const Text('New message')),
@@ -188,16 +177,9 @@ class _ComposeMessagePageState extends ConsumerState<ComposeMessagePage> {
           children: [
             const Text('Send to', style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: BroadcastAudience.values.map(_audienceChip).toList(),
-            ),
+            Wrap(spacing: 8, runSpacing: 8, children: BroadcastAudience.values.map(_audienceChip).toList()),
             const SizedBox(height: 6),
-            Text(
-              _audience.hint,
-              style: TextStyle(fontSize: 12, color: context.colors.textMuted),
-            ),
+            Text(_audience.hint, style: TextStyle(fontSize: 12, color: context.colors.textMuted)),
             if (_preview != null)
               Text(
                 'Reaches ${_preview!.recipients} account(s); ${_preview!.withPush} with push enabled.',
@@ -237,10 +219,7 @@ class _ComposeMessagePageState extends ConsumerState<ComposeMessagePage> {
                   spacing: 6,
                   runSpacing: 6,
                   children: _selected.values
-                      .map((u) => InputChip(
-                            label: Text(u.name),
-                            onDeleted: () => setState(() => _selected.remove(u.id)),
-                          ))
+                      .map((u) => InputChip(label: Text(u.name), onDeleted: () => setState(() => _selected.remove(u.id))))
                       .toList(),
                 ),
               ],
@@ -256,19 +235,21 @@ class _ComposeMessagePageState extends ConsumerState<ComposeMessagePage> {
                     : ListView(
                         shrinkWrap: true,
                         children: _results
-                            .map((u) => CheckboxListTile(
-                                  dense: true,
-                                  value: _selected.containsKey(u.id),
-                                  title: Text(u.name),
-                                  subtitle: Text('${u.phoneNumber} · ${u.role.name}'),
-                                  onChanged: (v) => setState(() {
-                                    if (v == true) {
-                                      _selected[u.id] = u;
-                                    } else {
-                                      _selected.remove(u.id);
-                                    }
-                                  }),
-                                ))
+                            .map(
+                              (u) => CheckboxListTile(
+                                dense: true,
+                                value: _selected.containsKey(u.id),
+                                title: Text(u.name),
+                                subtitle: Text('${u.phoneNumber} · ${u.role.name}'),
+                                onChanged: (v) => setState(() {
+                                  if (v == true) {
+                                    _selected[u.id] = u;
+                                  } else {
+                                    _selected.remove(u.id);
+                                  }
+                                }),
+                              ),
+                            )
                             .toList(),
                       ),
               ),
@@ -287,13 +268,7 @@ class _ComposeMessagePageState extends ConsumerState<ComposeMessagePage> {
             const SizedBox(height: 16),
             AppTextField(controller: _title, label: 'Title', maxLength: 120),
             const SizedBox(height: 12),
-            AppTextField(
-              controller: _body,
-              label: 'Message',
-              maxLines: 4,
-              maxLength: 1000,
-              onChanged: (_) => setState(() {}),
-            ),
+            AppTextField(controller: _body, label: 'Message', maxLines: 4, maxLength: 1000, onChanged: (_) => setState(() {})),
             const SizedBox(height: 12),
             AppTextField(
               controller: _link,
@@ -329,11 +304,7 @@ class _ComposeMessagePageState extends ConsumerState<ComposeMessagePage> {
               ),
             ],
             const SizedBox(height: 20),
-            PrimaryButton(
-              label: 'Send to $_recipientCount recipient(s)',
-              loading: _sending,
-              onPressed: _send,
-            ),
+            PrimaryButton(label: 'Send to $_recipientCount recipient(s)', loading: _sending, onPressed: _send),
           ],
         ),
       ),

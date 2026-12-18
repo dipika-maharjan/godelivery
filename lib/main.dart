@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:galli_maps_package/galli_maps_package.dart';
 
 import 'core/config/app_config.dart';
+import 'core/links/pending_campaign.dart';
 import 'core/notifications/push_notifications_service.dart';
 import 'core/router/app_router.dart';
 import 'core/shortcuts/quick_actions_service.dart';
@@ -54,6 +55,7 @@ class _GoDeliveryAppState extends ConsumerState<GoDeliveryApp> {
 
     return MaterialApp.router(
       title: 'GoDelivery',
+      scaffoldMessengerKey: rootMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

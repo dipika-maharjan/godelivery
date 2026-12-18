@@ -3,24 +3,43 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:otp_autofill/otp_autofill.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_theme.dart';
-import '../../models/auth.dart';
-import '../../providers/auth_provider.dart';
 import '../../widgets/otp_box_input.dart';
 import '../../widgets/primary_button.dart';
-import 'personal_details_page.dart';
 
 const _otpLength = 6;
 const _resendCooldownSeconds = 30;
 
-class OtpVerifyPage extends ConsumerStatefulWidget {
-  const OtpVerifyPage({super.key, required this.phoneNumber});
+/// What the code page verifies: sign-in of a password-less account
+/// (`/auth/identify/verify`) or a new signup (`/auth/signup/verify`).
+class CodeVerifyArgs {
+  const CodeVerifyArgs({
+    required this.destination,
+    required this.resend,
+    required this.verify,
+    this.title = 'Enter code',
+  });
 
-  final String phoneNumber;
+  final String title;
+
+  /// Where the code went, e.g. a masked email.
+  final String destination;
+
+  /// Sends a fresh code (the server enforces its own 30 s wait).
+  final Future<void> Function(WidgetRef ref) resend;
+
+  /// Verifies [code]; on success AuthController updates and the router
+  /// moves on (home, set password, or signup details).
+  final Future<void> Function(WidgetRef ref, String code) verify;
+}
+
+class OtpVerifyPage extends ConsumerStatefulWidget {
+  const OtpVerifyPage({super.key, required this.args});
+
+  final CodeVerifyArgs args;
 
   @override
   ConsumerState<OtpVerifyPage> createState() => _OtpVerifyPageState();
@@ -86,9 +105,7 @@ class _OtpVerifyPageState extends ConsumerState<OtpVerifyPage> {
     if (_resending || _cooldown > 0) return;
     setState(() => _resending = true);
     try {
-      await ref
-          .read(authControllerProvider.notifier)
-          .requestOtp(widget.phoneNumber);
+      await widget.args.resend(ref);
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
@@ -112,21 +129,10 @@ class _OtpVerifyPageState extends ConsumerState<OtpVerifyPage> {
     if (_code.length != _otpLength || _submitting) return;
     setState(() => _submitting = true);
     try {
-      final result = await ref
-          .read(authControllerProvider.notifier)
-          .verifyOtp(phoneNumber: widget.phoneNumber, code: _code);
-      if (!mounted) return;
-      if (result.status == VerifyOtpStatus.signupRequired) {
-        context.push(
-          '/sign-in/details',
-          extra: PersonalDetailsArgs(
-            signupToken: result.signupToken!,
-            phoneNumber: widget.phoneNumber,
-          ),
-        );
-      }
-      // On LOGIN, AuthController already set authenticated state and the
-      // router redirect takes over to send us to /home.
+      await widget.args.verify(ref, _code);
+      // AuthController stores the session token either way. On LOGIN it sets
+      // the authenticated state and the router sends us home (or to set a
+      // password); on SIGNUP_REQUIRED it redirects to /sign-in/details.
     } catch (e) {
       final message = e is ApiException
           ? e.message
@@ -150,12 +156,12 @@ class _OtpVerifyPageState extends ConsumerState<OtpVerifyPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Enter code',
+              widget.args.title,
               style: Theme.of(context).textTheme.headlineMedium,
             ),
             const SizedBox(height: 8),
             Text(
-              'We sent a $_otpLength-digit code to +977 ${widget.phoneNumber}',
+              'We sent a $_otpLength-digit code to ${widget.args.destination}.',
               style: TextStyle(color: context.colors.textMuted, fontSize: 13.5),
             ),
             const SizedBox(height: 32),

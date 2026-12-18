@@ -38,6 +38,7 @@ class LocationsRepository {
     required double latitude,
     required double longitude,
     String? placeNodeId,
+    String? landmarkId,
     bool? isDefault,
   }) async {
     try {
@@ -54,6 +55,7 @@ class LocationsRepository {
           'latitude': latitude,
           'longitude': longitude,
           if (placeNodeId != null) 'placeNodeId': placeNodeId,
+          if (landmarkId != null) 'landmarkId': landmarkId,
           if (isDefault != null) 'isDefault': isDefault,
         },
       );
@@ -75,6 +77,7 @@ class LocationsRepository {
     double? latitude,
     double? longitude,
     String? placeNodeId,
+    String? landmarkId,
     bool? isDefault,
   }) async {
     try {
@@ -91,6 +94,7 @@ class LocationsRepository {
           if (latitude != null) 'latitude': latitude,
           if (longitude != null) 'longitude': longitude,
           if (placeNodeId != null) 'placeNodeId': placeNodeId,
+          if (landmarkId != null) 'landmarkId': landmarkId,
           if (isDefault != null) 'isDefault': isDefault,
         },
       );

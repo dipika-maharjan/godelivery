@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../core/theme/app_theme.dart';
 import '../models/order.dart';
 import 'order_status_chip.dart';
+import '../core/utils/date_format.dart';
 
 class OrderListTile extends StatelessWidget {
   const OrderListTile({
@@ -17,6 +18,7 @@ class OrderListTile extends StatelessWidget {
     this.selected = false,
     this.selectionMode = false,
     this.onSelectionChanged,
+    this.footer,
   });
 
   final Order order;
@@ -28,9 +30,11 @@ class OrderListTile extends StatelessWidget {
   final bool selectionMode;
   final VoidCallback? onSelectionChanged;
 
+  /// Optional extra row under the tile (e.g. the rider's cash to collect).
+  final Widget? footer;
+
   @override
   Widget build(BuildContext context) {
-    final dateFormat = DateFormat('MMM d, h:mm a');
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -117,12 +121,16 @@ class OrderListTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    dateFormat.format(order.createdAt),
+                    formatDateTime(order.createdAt),
                     style: TextStyle(
                       color: context.colors.textMuted,
                       fontSize: 11.5,
                     ),
                   ),
+                  if (footer != null) ...[
+                    const SizedBox(height: 8),
+                    footer!,
+                  ],
                 ],
               ),
             ),

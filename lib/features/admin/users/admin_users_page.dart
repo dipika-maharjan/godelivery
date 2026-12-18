@@ -2,14 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../data/admin_users_repository.dart';
 import '../../../models/admin_user.dart';
 import '../../../models/user.dart';
-import '../../../providers/admin_users_provider.dart';
-import '../../../widgets/app_text_field.dart';
+import '../widgets/admin_data_table.dart';
 import 'admin_user_detail_page.dart';
 import 'create_admin_page.dart';
+
+String _roleLabel(UserRole role) => switch (role) {
+  UserRole.customer => 'Customer',
+  UserRole.rider => 'Rider',
+  UserRole.admin => 'Admin',
+};
 
 class AdminUsersPage extends ConsumerStatefulWidget {
   const AdminUsersPage({super.key});
@@ -19,222 +24,71 @@ class AdminUsersPage extends ConsumerStatefulWidget {
 }
 
 class _AdminUsersPageState extends ConsumerState<AdminUsersPage> {
-  final _searchController = TextEditingController();
+  final _table = AdminTableController();
 
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  void _onSearchChanged(String value) {
-    ref.read(adminUsersFilterProvider.notifier).update(
-      (state) => AdminUsersFilter(
-        role: state.role,
-        search: value.trim().isEmpty ? null : value.trim(),
-      ),
-    );
-  }
-
-  void _setRole(UserRole? role) {
-    final current = ref.read(adminUsersFilterProvider);
-    ref.read(adminUsersFilterProvider.notifier).state = AdminUsersFilter(
-      role: role,
-      search: current.search,
-    );
-  }
+  Widget _role(BuildContext context, AdminUserSummary u) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(color: context.colors.cardAlt, borderRadius: BorderRadius.circular(20)),
+    child: Text(_roleLabel(u.role), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final users = ref.watch(adminUsersProvider);
-    final filter = ref.watch(adminUsersFilterProvider);
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Users'),
         actions: [
           IconButton(
             tooltip: 'Create admin',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const CreateAdminPage()),
-            ),
+            onPressed: () async {
+              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CreateAdminPage()));
+              _table.refresh();
+            },
             icon: const Icon(LucideIcons.userPlus),
           ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-            child: AppTextField(
-              controller: _searchController,
-              hint: 'Search name, phone, email, or shop',
-              prefix: Icon(LucideIcons.search, size: 18, color: context.colors.textMuted),
-              onChanged: _onSearchChanged,
-            ),
-          ),
-          SizedBox(
-            height: 36,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              children: [
-                _FilterChip(
-                  label: 'All',
-                  selected: filter.role == null,
-                  onTap: () => _setRole(null),
-                ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  label: 'Customers',
-                  selected: filter.role == UserRole.customer,
-                  onTap: () => _setRole(UserRole.customer),
-                ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  label: 'Riders',
-                  selected: filter.role == UserRole.rider,
-                  onTap: () => _setRole(UserRole.rider),
-                ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  label: 'Admins',
-                  selected: filter.role == UserRole.admin,
-                  onTap: () => _setRole(UserRole.admin),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () => ref.read(adminUsersProvider.notifier).refresh(),
-              child: users.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, _) => Center(
-                  child: Text(
-                    error is ApiException ? error.message : 'Something went wrong.',
-                  ),
-                ),
-                data: (list) {
-                  if (list.isEmpty) {
-                    return ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: 32),
-                      children: [
-                        const SizedBox(height: 100),
-                        Icon(LucideIcons.users, size: 44, color: context.colors.textMuted),
-                        const SizedBox(height: 12),
-                        Text(
-                          'No accounts match this filter.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: context.colors.textMuted),
-                        ),
-                      ],
-                    );
-                  }
-                  return ListView.separated(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                    itemCount: list.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) => _UserTile(user: list[index]),
-                  );
-                },
-              ),
-            ),
-          ),
+      body: AdminDataTable<AdminUserSummary>(
+        controller: _table,
+        fetch: (q) => ref.read(adminUsersRepositoryProvider).query(q),
+        searchHint: 'Search name, phone, email, or shop',
+        initialSortBy: 'createdAt',
+        quickFilters: const [
+          AdminQuickFilter('All', {'role': null}),
+          AdminQuickFilter('Customers', {'role': 'CUSTOMER'}),
+          AdminQuickFilter('Riders', {'role': 'RIDER'}),
+          AdminQuickFilter('Admins', {'role': 'ADMIN'}),
         ],
-      ),
-    );
-  }
-}
-
-class _UserTile extends StatelessWidget {
-  const _UserTile({required this.user});
-
-  final AdminUserSummary user;
-
-  @override
-  Widget build(BuildContext context) {
-    final roleLabel = switch (user.role) {
-      UserRole.customer => 'Customer',
-      UserRole.rider => 'Rider',
-      UserRole.admin => 'Admin',
-    };
-    return InkWell(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => AdminUserDetailPage(userId: user.id)),
-      ),
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: context.colors.card,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: context.colors.border),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    user.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    user.shopName ?? user.phoneNumber,
-                    style: TextStyle(color: context.colors.textMuted, fontSize: 12.5),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: context.colors.cardAlt,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                roleLabel,
-                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({required this.label, required this.selected, required this.onTap});
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = selected ? AppColors.onPrimary : context.colors.text;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primary : context.colors.cardAlt,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: color),
-        ),
+        filterFields: const [
+          AdminFilterField.choice('status', 'Account status', [
+            AdminFilterOption('ACTIVE', 'Active'),
+            AdminFilterOption('DEACTIVATED', 'Deactivated'),
+            AdminFilterOption('SUSPENDED', 'Suspended'),
+            AdminFilterOption('DELETED', 'Deleted'),
+          ]),
+          AdminFilterField.boolean('hasShop', 'Has shop'),
+          AdminFilterField.text('shopName', 'Shop name'),
+          AdminFilterField.boolean('phoneVerified', 'Phone verified'),
+          AdminFilterField.boolean('hasEmail', 'Has email'),
+          AdminFilterField.dateRange('createdFrom', 'createdTo', 'Joined'),
+        ],
+        onRowTap: (u) async {
+          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AdminUserDetailPage(userId: u.id)));
+          _table.refresh();
+        },
+        compactSubtitle: (u) => u.shopName ?? u.phoneNumber,
+        compactTrailing: _role,
+        columns: [
+          AdminColumn('Name', text: (u) => u.name, sortKey: 'name'),
+          AdminColumn('Phone', text: (u) => u.phoneNumber, sortKey: 'phoneNumber'),
+          AdminColumn('Email', text: (u) => u.email ?? '—', sortKey: 'email'),
+          AdminColumn('Shop', text: (u) => u.shopName ?? '—', sortKey: 'shopName'),
+          AdminColumn('Sent', text: (u) => '${u.sentOrdersCount}', sortKey: 'sentOrders', numeric: true),
+          AdminColumn('Received', text: (u) => '${u.receivedOrdersCount}', sortKey: 'receivedOrders', numeric: true),
+          AdminColumn('Deliveries', text: (u) => '${u.riderOrdersCount}', sortKey: 'totalDeliveries', numeric: true),
+          AdminColumn('Joined', text: (u) => fmtDate(u.createdAt), sortKey: 'createdAt'),
+          AdminColumn('Role', text: (u) => _roleLabel(u.role), cell: _role, sortKey: 'role'),
+        ],
       ),
     );
   }

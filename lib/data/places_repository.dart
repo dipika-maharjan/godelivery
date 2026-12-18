@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/network/api_exception.dart';
 import '../core/network/dio_client.dart';
+import '../models/landmark.dart';
 import '../models/place.dart';
 
 final placesRepositoryProvider = Provider<PlacesRepository>((ref) {
@@ -15,6 +16,15 @@ final publicPlacesProvider = FutureProvider<PublicPlaces>((ref) async {
     return await ref.watch(placesRepositoryProvider).publicPlaces();
   } catch (_) {
     return PublicPlaces.fallback;
+  }
+});
+
+/// Landmark types with label + emoji; cached for the session.
+final landmarkTypesProvider = FutureProvider<List<LandmarkType>>((ref) async {
+  try {
+    return await ref.watch(placesRepositoryProvider).landmarkTypes();
+  } catch (_) {
+    return const [];
   }
 });
 
@@ -88,5 +98,32 @@ class PlacesRepository {
           ],
         });
         return (r.data as List).map((e) => PlaceRoute.fromJson(e as Map<String, dynamic>)).toList();
+      });
+
+  Future<List<LandmarkType>> landmarkTypes() => _run(() async {
+        final r = await _dio.get('/places/landmark-types');
+        return (r.data as List).map((e) => LandmarkType.fromJson(e as Map<String, dynamic>)).toList();
+      });
+
+  /// Listed landmarks near a place node (its sub-places and parents too) or,
+  /// without a node, near [lat]/[lng].
+  Future<List<Landmark>> searchLandmarks({
+    String? nodeId,
+    String? q,
+    String? type,
+    double? lat,
+    double? lng,
+    int limit = 20,
+  }) =>
+      _run(() async {
+        final r = await _dio.get('/places/landmarks/search', queryParameters: {
+          if (nodeId != null) 'nodeId': nodeId,
+          if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+          if (type != null) 'type': type,
+          if (lat != null) 'lat': lat,
+          if (lng != null) 'lng': lng,
+          'limit': limit,
+        });
+        return (r.data as List).map((e) => Landmark.fromJson(e as Map<String, dynamic>)).toList();
       });
 }

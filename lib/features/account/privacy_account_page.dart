@@ -9,6 +9,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/share_helper.dart';
 import '../../data/account_repository.dart';
 import '../../providers/auth_provider.dart';
+import 'password_page.dart';
+import '../../core/utils/date_format.dart';
 
 const privacyPolicyUrl = 'https://godelivery.godokan.com/help/privacy-policy';
 const termsUrl = 'https://godelivery.godokan.com/help/terms-and-conditions';
@@ -98,6 +100,16 @@ class _PrivacyAccountPageState extends ConsumerState<PrivacyAccountPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
+            const _SectionTitle('Sign-in & security'),
+            _Tile(
+              icon: LucideIcons.keyRound,
+              label: PasswordPage.labelFor(ref.watch(sessionInfoProvider)),
+              subtitle: 'Sign in with your phone number or email',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const PasswordPage()),
+              ),
+            ),
+            const SizedBox(height: 24),
             const _SectionTitle('Your data'),
             _Tile(
               icon: LucideIcons.download,
@@ -408,7 +420,7 @@ class _ReportCard extends StatelessWidget {
           Text(
             [
               if (report.trackingNumber != null) report.trackingNumber!,
-              DateFormat.yMMMd().format(report.createdAt),
+              formatDateTime(report.createdAt),
             ].join(' · '),
             style: TextStyle(color: context.colors.textMuted, fontSize: 12),
           ),

@@ -35,6 +35,7 @@ PickedLocation? contactPicked(Contact c) {
     address: l.addressLine,
     placeNodeId: l.placeNodeId,
     landmark: l.landmark,
+    landmarkId: l.landmarkId,
     name: l.label,
   );
 }
@@ -44,6 +45,7 @@ LocationInput pickedToInput(PickedLocation p, [String fallback = 'Delivery locat
   latitude: p.latitude,
   longitude: p.longitude,
   landmark: p.landmark,
+  landmarkId: p.landmarkId,
   placeNodeId: p.placeNodeId,
 );
 

@@ -2,30 +2,55 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../data/riders_repository.dart';
 import '../../../models/rider.dart';
-import '../../../providers/admin_riders_provider.dart';
+import '../widgets/admin_data_table.dart';
 import 'admin_rider_detail_page.dart';
 import 'onboard_rider_page.dart';
 
-class AdminRidersPage extends ConsumerWidget {
+const _vehicleOptions = [
+  AdminFilterOption('ON_FOOT', 'On foot'),
+  AdminFilterOption('BICYCLE', 'Bicycle'),
+  AdminFilterOption('MOTORBIKE', 'Motorbike'),
+  AdminFilterOption('CAR', 'Car'),
+  AdminFilterOption('VAN', 'Van'),
+  AdminFilterOption('TRUCK', 'Truck'),
+];
+
+class AdminRidersPage extends ConsumerStatefulWidget {
   const AdminRidersPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final riders = ref.watch(adminRidersProvider);
-    final filter = ref.watch(adminRidersFilterProvider);
+  ConsumerState<AdminRidersPage> createState() => _AdminRidersPageState();
+}
 
+class _AdminRidersPageState extends ConsumerState<AdminRidersPage> {
+  final _table = AdminTableController();
+
+  Widget _status(BuildContext context, Rider r) {
+    if (!r.isActive) return const StatusPill('Suspended', color: AppColors.danger);
+    if (r.isAvailable) return const StatusPill('Available', color: AppColors.success);
+    return const StatusPill('Offline');
+  }
+
+  Future<void> _open(Rider r) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AdminRiderDetailPage(riderId: r.id)));
+    _table.refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.transparent,
       floatingActionButton: Padding(
         padding: const EdgeInsets.only(bottom: 80),
         child: FloatingActionButton(
           tooltip: 'Onboard rider',
-          onPressed: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const OnboardRiderPage())),
+          onPressed: () async {
+            await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OnboardRiderPage()));
+            _table.refresh();
+          },
           child: const Icon(LucideIcons.userPlus),
         ),
       ),
@@ -34,234 +59,51 @@ class AdminRidersPage extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Padding(
-              padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
-              child: Text(
-                'Riders',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-              ),
+              padding: EdgeInsets.fromLTRB(20, 16, 72, 0),
+              child: Text('Riders', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
             ),
-            SizedBox(
-              height: 36,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                children: [
-                  _FilterChip(
-                    label: 'All',
-                    selected:
-                        filter.isActive == null && filter.isAvailable == null,
-                    onTap: () =>
-                        ref.read(adminRidersFilterProvider.notifier).state =
-                            const AdminRidersFilter(),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterChip(
-                    label: 'Active',
-                    selected: filter.isActive == true,
-                    onTap: () =>
-                        ref.read(adminRidersFilterProvider.notifier).state =
-                            const AdminRidersFilter(isActive: true),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterChip(
-                    label: 'Available now',
-                    selected: filter.isAvailable == true,
-                    onTap: () =>
-                        ref.read(adminRidersFilterProvider.notifier).state =
-                            const AdminRidersFilter(isAvailable: true),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
             Expanded(
-              child: RefreshIndicator(
-                onRefresh: () =>
-                    ref.read(adminRidersProvider.notifier).refresh(),
-                child: riders.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (error, _) => Center(
-                    child: Text(
-                      error is ApiException
-                          ? error.message
-                          : 'Something went wrong.',
-                    ),
-                  ),
-                  data: (list) {
-                    if (list.isEmpty) {
-                      return ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(horizontal: 32),
-                        children: [
-                          const SizedBox(height: 100),
-                          Icon(
-                            LucideIcons.bike,
-                            size: 44,
-                            color: context.colors.textMuted,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'No riders match this filter.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: context.colors.textMuted),
-                          ),
-                        ],
-                      );
-                    }
-                    return ListView.separated(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),
-                      itemCount: list.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        final rider = list[index];
-                        return _RiderTile(rider: rider);
-                      },
-                    );
-                  },
+              child: AdminDataTable<Rider>(
+                controller: _table,
+                bottomPadding: 140,
+                fetch: (q) => ref.read(ridersRepositoryProvider).query(q),
+                searchHint: 'Name, phone, email or plate',
+                initialSortBy: 'createdAt',
+                quickFilters: const [
+                  AdminQuickFilter('All', {'isActive': null, 'isAvailable': null, 'suspended': null}),
+                  AdminQuickFilter('Active', {'isActive': 'true', 'isAvailable': null, 'suspended': null}),
+                  AdminQuickFilter('Available now', {'isAvailable': 'true', 'isActive': null, 'suspended': null}),
+                  AdminQuickFilter('Suspended', {'suspended': 'true', 'isActive': null, 'isAvailable': null}),
+                ],
+                filterFields: const [
+                  AdminFilterField.choice('vehicleType', 'Vehicle', _vehicleOptions),
+                  AdminFilterField.boolean('isActive', 'Account', yes: 'Active', no: 'Inactive'),
+                  AdminFilterField.boolean('isAvailable', 'Availability', yes: 'Available', no: 'Offline'),
+                  AdminFilterField.boolean('suspended', 'Suspended'),
+                  AdminFilterField.boolean('hasLocation', 'Has live location'),
+                  AdminFilterField.dateRange('createdFrom', 'createdTo', 'Joined'),
+                ],
+                onRowTap: _open,
+                compactLeading: (context, r) => CircleAvatar(
+                  radius: 18,
+                  backgroundColor: AppColors.primary.withValues(alpha: 0.16),
+                  child: Icon(LucideIcons.bike, size: 18, color: context.colors.text),
                 ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RiderTile extends StatelessWidget {
-  const _RiderTile({required this.rider});
-
-  final Rider rider;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => AdminRiderDetailPage(riderId: rider.id),
-        ),
-      ),
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: context.colors.card,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: context.colors.border),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.16),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                LucideIcons.bike,
-                size: 20,
-                color: context.colors.text,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    rider.name,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14.5,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${vehicleTypeLabel(rider.vehicleType)} · ${rider.phoneNumber}',
-                    style: TextStyle(
-                      color: context.colors.textMuted,
-                      fontSize: 12.5,
-                    ),
-                  ),
+                compactSubtitle: (r) => '${vehicleTypeLabel(r.vehicleType)} · ${r.phoneNumber}',
+                compactTrailing: _status,
+                columns: [
+                  AdminColumn('Name', text: (r) => r.name, sortKey: 'name'),
+                  AdminColumn('Phone', text: (r) => r.phoneNumber, sortKey: 'phoneNumber'),
+                  AdminColumn('Vehicle', text: (r) => vehicleTypeLabel(r.vehicleType), sortKey: 'vehicleType'),
+                  AdminColumn('Plate', text: (r) => r.vehiclePlateNumber ?? '—'),
+                  AdminColumn('Available', text: (r) => r.isAvailable ? 'Yes' : 'No', sortKey: 'isAvailable'),
+                  AdminColumn('Last seen', text: (r) => fmtDate(r.currentLocation?.updatedAt, time: true), sortKey: 'locationUpdatedAt'),
+                  AdminColumn('Joined', text: (r) => fmtDate(r.createdAt), sortKey: 'createdAt'),
+                  AdminColumn('Status', text: (r) => r.isActive ? 'Active' : 'Suspended', cell: _status, sortKey: 'isActive'),
                 ],
               ),
             ),
-            if (!rider.isActive)
-              const _Dot(color: AppColors.danger, label: 'Suspended')
-            else if (rider.isAvailable)
-              const _Dot(color: AppColors.success, label: 'Available')
-            else
-              _Dot(color: context.colors.textMuted, label: 'Offline'),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Dot extends StatelessWidget {
-  const _Dot({required this.color, required this.label});
-
-  final Color color;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: color,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = selected ? AppColors.onPrimary : context.colors.text;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primary : context.colors.cardAlt,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: color,
-          ),
         ),
       ),
     );

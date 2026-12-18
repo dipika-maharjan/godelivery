@@ -19,11 +19,7 @@ class _AccessData {
 final _accessDataProvider = FutureProvider.autoDispose<_AccessData>((ref) async {
   final repo = ref.watch(adminAccessRepositoryProvider);
   final results = await Future.wait([repo.roles(), repo.members(), repo.catalog()]);
-  return _AccessData(
-    results[0] as List<AdminRole>,
-    results[1] as List<AdminMember>,
-    results[2] as List<PermissionResource>,
-  );
+  return _AccessData(results[0] as List<AdminRole>, results[1] as List<AdminMember>, results[2] as List<PermissionResource>);
 });
 
 String _err(Object e) => e is ApiException ? e.message : 'Something went wrong.';
@@ -36,7 +32,10 @@ class AdminAccessPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(adminAccessProvider).value ?? AdminAccess.none;
     if (!access.can('rbac:read')) {
-      return Scaffold(appBar: AppBar(title: const Text('Admin access')), body: const NoAccessView(what: 'admin roles'));
+      return Scaffold(
+        appBar: AppBar(title: const Text('Admin access')),
+        body: const NoAccessView(what: 'admin roles'),
+      );
     }
     final data = ref.watch(_accessDataProvider);
     final myId = ref.watch(authControllerProvider).user?.id;
@@ -48,7 +47,12 @@ class AdminAccessPage extends ConsumerWidget {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Admin access'),
-          bottom: const TabBar(tabs: [Tab(text: 'Admins'), Tab(text: 'Roles')]),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Admins'),
+              Tab(text: 'Roles'),
+            ],
+          ),
         ),
         body: data.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -71,8 +75,10 @@ class AdminAccessPage extends ConsumerWidget {
                       title: Text(self ? '${m.name} (you)' : m.name),
                       subtitle: Text(m.phoneNumber),
                       trailing: locked
-                          ? Text(m.isSuperAdmin ? 'Super admin' : (m.adminRoleName ?? ''),
-                              style: TextStyle(color: context.colors.textMuted))
+                          ? Text(
+                              m.isSuperAdmin ? 'Super admin' : (m.adminRoleName ?? ''),
+                              style: TextStyle(color: context.colors.textMuted),
+                            )
                           : DropdownButton<String>(
                               value: current,
                               underline: const SizedBox.shrink(),
@@ -104,9 +110,11 @@ class AdminAccessPage extends ConsumerWidget {
                         backgroundColor: AppColors.primary,
                         foregroundColor: AppColors.onPrimary,
                         onPressed: () async {
-                          final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-                            builder: (_) => _RoleEditorPage(catalog: d.catalog, holds: holds),
-                          ));
+                          final saved = await Navigator.of(context).push<bool>(
+                            MaterialPageRoute(
+                              builder: (_) => _RoleEditorPage(catalog: d.catalog, holds: holds),
+                            ),
+                          );
                           if (saved == true) ref.invalidate(_accessDataProvider);
                         },
                         icon: const Icon(LucideIcons.plus),
@@ -117,8 +125,10 @@ class AdminAccessPage extends ConsumerWidget {
                     ? const Center(
                         child: Padding(
                           padding: EdgeInsets.all(24),
-                          child: Text('No roles yet. Every admin is a super admin until you create roles and assign them.',
-                              textAlign: TextAlign.center),
+                          child: Text(
+                            'No roles yet. Every admin is a super admin until you create roles and assign them.',
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                       )
                     : ListView.separated(
@@ -148,9 +158,11 @@ class AdminAccessPage extends ConsumerWidget {
                                 : null,
                             onTap: editable && access.can('rbac:update')
                                 ? () async {
-                                    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-                                      builder: (_) => _RoleEditorPage(catalog: d.catalog, holds: holds, role: r),
-                                    ));
+                                    final saved = await Navigator.of(context).push<bool>(
+                                      MaterialPageRoute(
+                                        builder: (_) => _RoleEditorPage(catalog: d.catalog, holds: holds, role: r),
+                                      ),
+                                    );
                                     if (saved == true) ref.invalidate(_accessDataProvider);
                                   }
                                 : null,
@@ -236,8 +248,14 @@ class _RoleEditorPageState extends ConsumerState<_RoleEditorPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name, e.g. Dispatcher')),
-          TextField(controller: _desc, decoration: const InputDecoration(labelText: 'Description (optional)')),
+          TextField(
+            controller: _name,
+            decoration: const InputDecoration(labelText: 'Name, e.g. Dispatcher'),
+          ),
+          TextField(
+            controller: _desc,
+            decoration: const InputDecoration(labelText: 'Description (optional)'),
+          ),
           const SizedBox(height: 16),
           for (final res in widget.catalog)
             Padding(
@@ -260,8 +278,10 @@ class _RoleEditorPageState extends ConsumerState<_RoleEditorPage> {
                 ],
               ),
             ),
-          Text("Greyed chips are permissions you don't hold, so you can't grant them.",
-              style: TextStyle(fontSize: 12, color: context.colors.textMuted)),
+          Text(
+            "Greyed chips are permissions you don't hold, so you can't grant them.",
+            style: TextStyle(fontSize: 12, color: context.colors.textMuted),
+          ),
         ],
       ),
     );

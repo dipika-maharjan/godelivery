@@ -94,4 +94,31 @@ class MediaRepository {
       throw ApiException.fromDioException(e);
     }
   }
+
+  /// Requests a presigned URL for [purpose], uploads [bytes] to it and
+  /// returns the new asset id.
+  Future<String> uploadImage({
+    required String purpose,
+    required String filename,
+    required Uint8List bytes,
+    String? mimeType,
+  }) async {
+    final type = mimeType ?? imageMimeTypeFor(filename);
+    final ticket = await requestUploadUrl(
+      purpose: purpose,
+      filename: filename,
+      mimeType: type,
+      sizeBytes: bytes.length,
+    );
+    await uploadBytes(uploadUrl: ticket.uploadUrl, bytes: bytes, mimeType: type);
+    return ticket.assetId;
+  }
+}
+
+/// jpeg/png/webp from a file name; jpeg when unknown.
+String imageMimeTypeFor(String filename) {
+  final lower = filename.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
 }

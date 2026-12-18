@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/widgets/floating_nav.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -104,7 +105,7 @@ class _TrackTabState extends ConsumerState<TrackTab> {
                   }
                   return ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, floatingNavClearance(context)),
                     itemCount:
                         otherOrders.length + (activeOrder == null ? 0 : 1),
                     separatorBuilder: (_, _) => const SizedBox(height: 10),

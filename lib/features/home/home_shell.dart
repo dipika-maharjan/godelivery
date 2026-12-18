@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/notifications/push_notifications_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/floating_nav.dart';
 import '../../providers/notifications_provider.dart';
 import '../../providers/quick_action_provider.dart';
 import '../orders/create_order_sheet.dart';
@@ -103,7 +104,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 24,
+            bottom: kFloatingNavBottom,
             child: Center(
               child: Row(
                 mainAxisSize: MainAxisSize.min,

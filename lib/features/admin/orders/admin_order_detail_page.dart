@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/network/api_exception.dart';
@@ -21,13 +20,10 @@ import '../../../widgets/package_flags_row.dart';
 import '../../../widgets/package_images_row.dart';
 import '../../../widgets/pdf_viewer_page.dart';
 import '../../../widgets/sheet_header.dart';
+import 'admin_order_proofs.dart';
+import '../../../core/utils/date_format.dart';
 
-const _terminalStatuses = {
-  OrderStatus.delivered,
-  OrderStatus.failedDelivery,
-  OrderStatus.cancelled,
-  OrderStatus.returned,
-};
+const _terminalStatuses = {OrderStatus.delivered, OrderStatus.failedDelivery, OrderStatus.cancelled, OrderStatus.returned};
 
 class AdminOrderDetailPage extends ConsumerWidget {
   const AdminOrderDetailPage({super.key, required this.orderId});
@@ -41,7 +37,7 @@ class AdminOrderDetailPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
-          onPressed: () => context.go('/admin'),
+          onPressed: () => context.canPop() ? context.pop() : context.go('/admin'),
           icon: const Icon(Icons.arrow_back),
           tooltip: 'Back to orders',
         ),
@@ -49,11 +45,7 @@ class AdminOrderDetailPage extends ConsumerWidget {
       ),
       body: order.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Text(
-            error is ApiException ? error.message : 'Something went wrong.',
-          ),
-        ),
+        error: (error, _) => Center(child: Text(error is ApiException ? error.message : 'Something went wrong.')),
         data: (value) => _AdminOrderDetailBody(order: value),
       ),
     );
@@ -66,17 +58,13 @@ class _AdminOrderDetailBody extends ConsumerStatefulWidget {
   final Order order;
 
   @override
-  ConsumerState<_AdminOrderDetailBody> createState() =>
-      _AdminOrderDetailBodyState();
+  ConsumerState<_AdminOrderDetailBody> createState() => _AdminOrderDetailBodyState();
 }
 
 class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
   bool _acting = false;
 
-  Future<void> _run(
-    Future<Order> Function(OrderRepository repo) action,
-    String successMessage,
-  ) async {
+  Future<void> _run(Future<Order> Function(OrderRepository repo) action, String successMessage) async {
     if (_acting) return;
     setState(() => _acting = true);
     try {
@@ -84,15 +72,11 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
       ref.invalidate(orderDetailProvider(widget.order.id));
       ref.invalidate(adminOrdersProvider);
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(successMessage)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(successMessage)));
     } catch (e) {
       final message = e is ApiException ? e.message : 'Something went wrong.';
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     } finally {
       if (mounted) setState(() => _acting = false);
     }
@@ -105,10 +89,7 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
       builder: (_) => const _RiderPickerSheet(),
     );
     if (riderId == null) return;
-    await _run(
-      (repo) => repo.assignPickupRider(widget.order.id, riderId),
-      'Pickup rider assigned.',
-    );
+    await _run((repo) => repo.assignPickupRider(widget.order.id, riderId), 'Pickup rider assigned.');
   }
 
   Future<void> _assignDelivery() async {
@@ -118,10 +99,7 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
       builder: (_) => const _RiderPickerSheet(),
     );
     if (riderId == null) return;
-    await _run(
-      (repo) => repo.assignDeliveryRider(widget.order.id, riderId),
-      'Delivery rider assigned.',
-    );
+    await _run((repo) => repo.assignDeliveryRider(widget.order.id, riderId), 'Delivery rider assigned.');
   }
 
   Future<void> _updateStatus() async {
@@ -132,12 +110,7 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
     );
     if (result == null) return;
     await _run(
-      (repo) => repo.updateStatus(
-        widget.order.id,
-        status: result.status,
-        title: result.title,
-        description: result.description,
-      ),
+      (repo) => repo.updateStatus(widget.order.id, status: result.status, title: result.title, description: result.description),
       'Status updated.',
     );
   }
@@ -147,14 +120,9 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Cancel this order?'),
-        content: const Text(
-          'This cancels the order at its current stage and notifies any assigned riders.',
-        ),
+        content: const Text('This cancels the order at its current stage and notifies any assigned riders.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('No'),
-          ),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('No')),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Yes', style: TextStyle(color: AppColors.danger)),
@@ -163,10 +131,7 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
       ),
     );
     if (confirmed == true) {
-      await _run(
-        (repo) => repo.adminCancel(widget.order.id),
-        'Order cancelled.',
-      );
+      await _run((repo) => repo.adminCancel(widget.order.id), 'Order cancelled.');
     }
   }
 
@@ -182,10 +147,7 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              order.trackingNumber,
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-            ),
+            Text(order.trackingNumber, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
             OrderStatusChip(status: order.status),
           ],
         ),
@@ -196,43 +158,37 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
         ),
         const SizedBox(height: 10),
         _PaymentSummary(order: order),
+        AdminPaymentProofsSection(
+          order: order,
+          onChanged: () {
+            ref.invalidate(orderDetailProvider(order.id));
+            ref.invalidate(adminOrdersProvider);
+          },
+        ),
+        AdminOrderRatings(order: order),
         const SizedBox(height: 20),
         _AddressCard(
           icon: LucideIcons.userRound,
           label: 'Sender',
-          address:
-              '${order.senderName ?? order.senderShopName ?? 'Sender'} · ${order.senderPhoneNumber}',
+          address: '${order.senderName ?? order.senderShopName ?? 'Sender'} · ${order.senderPhoneNumber}',
         ),
         const SizedBox(height: 10),
-        _AddressCard(
-          icon: LucideIcons.store,
-          label: 'Pickup',
-          address: order.pickupLocation.addressLine,
-        ),
+        _AddressCard(icon: LucideIcons.store, label: 'Pickup', address: order.pickupLocation.addressLine),
         if (order.pickupRider != null) ...[
           const SizedBox(height: 10),
           _AddressCard(
             icon: LucideIcons.bike,
-            label: order.pickupRiderClaimRequestedAt != null
-                ? 'Pickup rider (self-claim pending)'
-                : 'Pickup rider',
-            address:
-                '${order.pickupRider!.name} · ${order.pickupRider!.phoneNumber}',
+            label: order.pickupRiderClaimRequestedAt != null ? 'Pickup rider (self-claim pending)' : 'Pickup rider',
+            address: '${order.pickupRider!.name} · ${order.pickupRider!.phoneNumber}',
           ),
         ],
         const SizedBox(height: 10),
-        _AddressCard(
-          icon: LucideIcons.mapPin,
-          label: 'Delivery to ${order.receiverName}',
-          address: order.deliveryLocation.addressLine,
-        ),
+        _AddressCard(icon: LucideIcons.mapPin, label: 'Delivery to ${order.receiverName}', address: order.deliveryLocation.addressLine),
         if (order.warehouse != null) ...[
           const SizedBox(height: 10),
           _AddressCard(
             icon: LucideIcons.warehouse,
-            label: order.warehouseArrivedAt != null
-                ? 'At warehouse'
-                : 'Routed via warehouse',
+            label: order.warehouseArrivedAt != null ? 'At warehouse' : 'Routed via warehouse',
             address: order.warehouse!.name,
           ),
         ],
@@ -240,11 +196,8 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
           const SizedBox(height: 10),
           _AddressCard(
             icon: LucideIcons.bike,
-            label: order.deliveryRiderClaimRequestedAt != null
-                ? 'Delivery rider (self-claim pending)'
-                : 'Delivery rider',
-            address:
-                '${order.deliveryRider!.name} · ${order.deliveryRider!.phoneNumber}',
+            label: order.deliveryRiderClaimRequestedAt != null ? 'Delivery rider (self-claim pending)' : 'Delivery rider',
+            address: '${order.deliveryRider!.name} · ${order.deliveryRider!.phoneNumber}',
           ),
         ],
         const SizedBox(height: 24),
@@ -258,20 +211,10 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
               children: [
                 Row(
                   children: [
-                    Icon(
-                      LucideIcons.package,
-                      size: 16,
-                      color: context.colors.textMuted,
-                    ),
+                    Icon(LucideIcons.package, size: 16, color: context.colors.textMuted),
                     const SizedBox(width: 8),
                     Expanded(child: Text(p.name)),
-                    Text(
-                      '${p.weightKg} kg',
-                      style: TextStyle(
-                        color: context.colors.textMuted,
-                        fontSize: 12.5,
-                      ),
-                    ),
+                    Text('${p.weightKg} kg', style: TextStyle(color: context.colors.textMuted, fontSize: 12.5)),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -305,8 +248,7 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
                   builder: (_) => PdfViewerPage(
                     title: 'Shipping label',
                     fileName: '${order.trackingNumber}-label.pdf',
-                    loadBytes: () =>
-                        ref.read(orderRepositoryProvider).getLabelPdf(order.id),
+                    loadBytes: () => ref.read(orderRepositoryProvider).getLabelPdf(order.id),
                   ),
                 ),
               ),
@@ -315,108 +257,64 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
               _ActionButton(
                 label: 'Approve pickup claim',
                 enabled: !_acting,
-                onPressed: () => _run(
-                  (repo) => repo.approvePickupRider(order.id),
-                  'Pickup claim approved.',
-                ),
+                onPressed: () => _run((repo) => repo.approvePickupRider(order.id), 'Pickup claim approved.'),
               ),
               _ActionButton(
                 label: 'Reject pickup claim',
                 enabled: !_acting,
                 destructive: true,
-                onPressed: () => _run(
-                  (repo) => repo.rejectPickupRider(order.id),
-                  'Pickup claim rejected.',
-                ),
+                onPressed: () => _run((repo) => repo.rejectPickupRider(order.id), 'Pickup claim rejected.'),
               ),
             ] else if (order.pickupRiderAssignedAt == null && !isTerminal)
-              _ActionButton(
-                label: 'Assign pickup rider',
-                enabled: !_acting,
-                onPressed: _assignPickup,
-              )
+              _ActionButton(label: 'Assign pickup rider', enabled: !_acting, onPressed: _assignPickup)
             else if (order.pickupRiderAssignedAt != null && !isTerminal)
               _ActionButton(
                 label: 'Unassign pickup',
                 enabled: !_acting,
                 destructive: true,
-                onPressed: () => _run(
-                  (repo) => repo.unassignPickup(order.id),
-                  'Pickup unassigned.',
-                ),
+                onPressed: () => _run((repo) => repo.unassignPickup(order.id), 'Pickup unassigned.'),
               ),
             if (order.status == OrderStatus.atWarehouse) ...[
               if (order.deliveryRiderClaimRequestedAt != null) ...[
                 _ActionButton(
                   label: 'Approve delivery claim',
                   enabled: !_acting,
-                  onPressed: () => _run(
-                    (repo) => repo.approveDeliveryRider(order.id),
-                    'Delivery claim approved.',
-                  ),
+                  onPressed: () => _run((repo) => repo.approveDeliveryRider(order.id), 'Delivery claim approved.'),
                 ),
                 _ActionButton(
                   label: 'Reject delivery claim',
                   enabled: !_acting,
                   destructive: true,
-                  onPressed: () => _run(
-                    (repo) => repo.rejectDeliveryRider(order.id),
-                    'Delivery claim rejected.',
-                  ),
+                  onPressed: () => _run((repo) => repo.rejectDeliveryRider(order.id), 'Delivery claim rejected.'),
                 ),
               ] else if (order.deliveryRiderAssignedAt == null)
-                _ActionButton(
-                  label: 'Assign delivery rider',
-                  enabled: !_acting,
-                  onPressed: _assignDelivery,
-                ),
+                _ActionButton(label: 'Assign delivery rider', enabled: !_acting, onPressed: _assignDelivery),
             ],
             if (order.deliveryRiderAssignedAt != null && !isTerminal)
               _ActionButton(
                 label: 'Unassign delivery',
                 enabled: !_acting,
                 destructive: true,
-                onPressed: () => _run(
-                  (repo) => repo.unassignDelivery(order.id),
-                  'Delivery unassigned.',
-                ),
+                onPressed: () => _run((repo) => repo.unassignDelivery(order.id), 'Delivery unassigned.'),
               ),
-            if (order.codAmount != null)
+            if (order.codAmount != null && order.codCollectedAt == null && order.status != OrderStatus.cancelled)
               _ActionButton(
                 label: 'Collect COD amount',
                 enabled: !_acting,
-                onPressed: () => _run(
-                  (repo) => repo.collectCodAmount(order.id),
-                  'COD amount recorded as collected.',
-                ),
+                onPressed: () => _run((repo) => repo.collectCodAmount(order.id), 'COD amount recorded as collected.'),
               ),
             if (order.status == OrderStatus.deliveredPendingVerification)
               _ActionButton(
                 label: 'Verify delivery',
                 enabled: !_acting,
-                onPressed: () => _run(
-                  (repo) => repo.verifyDeliveryAdmin(order.id),
-                  'Delivery verified.',
-                ),
+                onPressed: () => _run((repo) => repo.verifyDeliveryAdmin(order.id), 'Delivery verified.'),
               ),
-            if (!isTerminal)
-              _ActionButton(
-                label: 'Update status',
-                enabled: !_acting,
-                onPressed: _updateStatus,
-              ),
-            if (!isTerminal)
-              _ActionButton(
-                label: 'Cancel order',
-                enabled: !_acting,
-                destructive: true,
-                onPressed: _confirmAdminCancel,
-              ),
+            if (!isTerminal) _ActionButton(label: 'Update status', enabled: !_acting, onPressed: _updateStatus),
+            if (!isTerminal) _ActionButton(label: 'Cancel order', enabled: !_acting, destructive: true, onPressed: _confirmAdminCancel),
           ],
         ),
         const SizedBox(height: 24),
-        if (liveTrackableStatuses.contains(order.status) &&
-            (order.pickupRider != null || order.deliveryRider != null)) ...[
+        if (liveTrackableStatuses.contains(order.status) && (order.pickupRider != null || order.deliveryRider != null)) ...[
           LiveRiderMapCard.forOrder(
             order.id,
             placeholder: Text(
@@ -429,11 +327,7 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
         Text('Timeline', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 12),
         ...events.asMap().entries.map(
-          (entry) => _TimelineTile(
-            event: entry.value,
-            isLast: entry.key == events.length - 1,
-            isCurrent: entry.key == 0,
-          ),
+          (entry) => _TimelineTile(event: entry.value, isLast: entry.key == events.length - 1, isCurrent: entry.key == 0),
         ),
       ],
     );
@@ -441,12 +335,7 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
 }
 
 class _ActionButton extends StatelessWidget {
-  const _ActionButton({
-    required this.label,
-    required this.enabled,
-    required this.onPressed,
-    this.destructive = false,
-  });
+  const _ActionButton({required this.label, required this.enabled, required this.onPressed, this.destructive = false});
 
   final String label;
   final bool enabled;
@@ -488,12 +377,7 @@ class _RiderPickerSheetState extends ConsumerState<_RiderPickerSheet> {
     final riders = ref.watch(adminRidersProvider);
     return SafeArea(
       child: SingleChildScrollView(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 16,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-        ),
+        padding: EdgeInsets.only(left: 20, right: 20, top: 16, bottom: MediaQuery.of(context).viewInsets.bottom + 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -503,14 +387,11 @@ class _RiderPickerSheetState extends ConsumerState<_RiderPickerSheet> {
             AppTextField(
               controller: _searchController,
               hint: 'Search by name or phone',
-              onChanged: (value) =>
-                  setState(() => _query = value.trim().toLowerCase()),
+              onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),
             ),
             const SizedBox(height: 12),
             ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.5,
-              ),
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.5),
               child: riders.when(
                 loading: () => const Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
@@ -524,13 +405,7 @@ class _RiderPickerSheetState extends ConsumerState<_RiderPickerSheet> {
                   final activeRiders = list.where((r) => r.isActive).toList();
                   final filtered = _query.isEmpty
                       ? activeRiders
-                      : activeRiders
-                            .where(
-                              (r) =>
-                                  r.name.toLowerCase().contains(_query) ||
-                                  r.phoneNumber.contains(_query),
-                            )
-                            .toList();
+                      : activeRiders.where((r) => r.name.toLowerCase().contains(_query) || r.phoneNumber.contains(_query)).toList();
                   if (filtered.isEmpty) {
                     return const Padding(
                       padding: EdgeInsets.symmetric(vertical: 24),
@@ -545,18 +420,12 @@ class _RiderPickerSheetState extends ConsumerState<_RiderPickerSheet> {
                       final rider = filtered[index];
                       return ListTile(
                         leading: Icon(
-                          rider.isAvailable
-                              ? LucideIcons.circleCheck
-                              : LucideIcons.circle,
+                          rider.isAvailable ? LucideIcons.circleCheck : LucideIcons.circle,
                           size: 18,
-                          color: rider.isAvailable
-                              ? AppColors.success
-                              : context.colors.textMuted,
+                          color: rider.isAvailable ? AppColors.success : context.colors.textMuted,
                         ),
                         title: Text(rider.name),
-                        subtitle: Text(
-                          '${vehicleTypeLabel(rider.vehicleType)} · ${rider.phoneNumber}',
-                        ),
+                        subtitle: Text('${vehicleTypeLabel(rider.vehicleType)} · ${rider.phoneNumber}'),
                         onTap: () => Navigator.of(context).pop(rider.id),
                       );
                     },
@@ -572,11 +441,7 @@ class _RiderPickerSheetState extends ConsumerState<_RiderPickerSheet> {
 }
 
 class _StatusUpdate {
-  const _StatusUpdate({
-    required this.status,
-    required this.title,
-    this.description,
-  });
+  const _StatusUpdate({required this.status, required this.title, this.description});
 
   final OrderStatus status;
   final String title;
@@ -619,12 +484,7 @@ class _UpdateStatusSheetState extends State<_UpdateStatusSheet> {
   Widget build(BuildContext context) {
     return SafeArea(
       child: SingleChildScrollView(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 16,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-        ),
+        padding: EdgeInsets.only(left: 20, right: 20, top: 16, bottom: MediaQuery.of(context).viewInsets.bottom + 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -636,19 +496,11 @@ class _UpdateStatusSheetState extends State<_UpdateStatusSheet> {
               runSpacing: 8,
               children: [
                 for (final status in _adminSettableStatuses)
-                  _StatusOption(
-                    status: status,
-                    selected: _status == status,
-                    onTap: () => setState(() => _status = status),
-                  ),
+                  _StatusOption(status: status, selected: _status == status, onTap: () => setState(() => _status = status)),
               ],
             ),
             const SizedBox(height: 12),
-            AppTextField(
-              controller: _titleController,
-              label: 'Title',
-              hint: 'e.g. Out for delivery',
-            ),
+            AppTextField(controller: _titleController, label: 'Title', hint: 'e.g. Out for delivery'),
             const SizedBox(height: 12),
             AppTextField(
               controller: _descriptionController,
@@ -665,10 +517,7 @@ class _UpdateStatusSheetState extends State<_UpdateStatusSheet> {
                         _StatusUpdate(
                           status: _status,
                           title: _titleController.text.trim(),
-                          description:
-                              _descriptionController.text.trim().isEmpty
-                              ? null
-                              : _descriptionController.text.trim(),
+                          description: _descriptionController.text.trim().isEmpty ? null : _descriptionController.text.trim(),
                         ),
                       ),
                 child: const Text('Update'),
@@ -682,11 +531,7 @@ class _UpdateStatusSheetState extends State<_UpdateStatusSheet> {
 }
 
 class _StatusOption extends StatelessWidget {
-  const _StatusOption({
-    required this.status,
-    required this.selected,
-    required this.onTap,
-  });
+  const _StatusOption({required this.status, required this.selected, required this.onTap});
 
   final OrderStatus status;
   final bool selected;
@@ -701,10 +546,7 @@ class _StatusOption extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primary : context.colors.cardAlt,
-          borderRadius: BorderRadius.circular(20),
-        ),
+        decoration: BoxDecoration(color: selected ? AppColors.primary : context.colors.cardAlt, borderRadius: BorderRadius.circular(20)),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -712,11 +554,7 @@ class _StatusOption extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               display.label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
             ),
           ],
         ),
@@ -738,28 +576,20 @@ class _PaymentSummary extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        _PaymentPill(
-          icon: method.icon,
-          label: method.label,
-          color: context.colors.text,
-          background: context.colors.cardAlt,
-        ),
+        _PaymentPill(icon: method.icon, label: method.label, color: context.colors.text, background: context.colors.cardAlt),
         _PaymentPill(
           icon: LucideIcons.userRound,
           label: orderPayerLabel(order.payer),
           color: context.colors.text,
           background: context.colors.cardAlt,
         ),
-        _PaymentPill(
-          icon: LucideIcons.circle,
-          label: status.label,
-          color: status.color,
-          background: status.color.withValues(alpha: 0.12),
-        ),
+        _PaymentPill(icon: LucideIcons.circle, label: status.label, color: status.color, background: status.color.withValues(alpha: 0.12)),
         if (order.codAmount != null)
           _PaymentPill(
             icon: LucideIcons.banknote,
-            label: 'Collect ${order.codAmount} ${order.currency}',
+            label: order.codCollectedAt != null
+                ? 'COD ${order.codAmount} ${order.currency} collected'
+                : 'Collect ${order.codAmount} ${order.currency}',
             color: context.colors.text,
             background: context.colors.cardAlt,
           ),
@@ -769,12 +599,7 @@ class _PaymentSummary extends StatelessWidget {
 }
 
 class _PaymentPill extends StatelessWidget {
-  const _PaymentPill({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.background,
-  });
+  const _PaymentPill({required this.icon, required this.label, required this.color, required this.background});
 
   final IconData icon;
   final String label;
@@ -785,10 +610,7 @@ class _PaymentPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(20),
-      ),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(20)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -796,11 +618,7 @@ class _PaymentPill extends StatelessWidget {
           const SizedBox(width: 5),
           Text(
             label,
-            style: TextStyle(
-              color: color,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-            ),
+            style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w700),
           ),
         ],
       ),
@@ -809,11 +627,7 @@ class _PaymentPill extends StatelessWidget {
 }
 
 class _AddressCard extends StatelessWidget {
-  const _AddressCard({
-    required this.icon,
-    required this.label,
-    required this.address,
-  });
+  const _AddressCard({required this.icon, required this.label, required this.address});
 
   final IconData icon;
   final String label;
@@ -823,10 +637,7 @@ class _AddressCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: context.colors.card,
-        borderRadius: BorderRadius.circular(14),
-      ),
+      decoration: BoxDecoration(color: context.colors.card, borderRadius: BorderRadius.circular(14)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -836,13 +647,7 @@ class _AddressCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: context.colors.textMuted,
-                  ),
-                ),
+                Text(label, style: TextStyle(fontSize: 11.5, color: context.colors.textMuted)),
                 const SizedBox(height: 2),
                 Text(address, style: const TextStyle(fontSize: 13.5)),
               ],
@@ -855,11 +660,7 @@ class _AddressCard extends StatelessWidget {
 }
 
 class _TimelineTile extends StatelessWidget {
-  const _TimelineTile({
-    required this.event,
-    required this.isLast,
-    required this.isCurrent,
-  });
+  const _TimelineTile({required this.event, required this.isLast, required this.isCurrent});
 
   final OrderTrackingEvent event;
   final bool isLast;
@@ -878,21 +679,12 @@ class _TimelineTile extends StatelessWidget {
                 width: 32,
                 height: 32,
                 decoration: BoxDecoration(
-                  color: isCurrent
-                      ? display.color.withValues(alpha: 0.16)
-                      : context.colors.cardAlt,
+                  color: isCurrent ? display.color.withValues(alpha: 0.16) : context.colors.cardAlt,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
-                  display.icon,
-                  size: 15,
-                  color: isCurrent ? display.color : context.colors.textMuted,
-                ),
+                child: Icon(display.icon, size: 15, color: isCurrent ? display.color : context.colors.textMuted),
               ),
-              if (!isLast)
-                Expanded(
-                  child: Container(width: 2, color: context.colors.border),
-                ),
+              if (!isLast) Expanded(child: Container(width: 2, color: context.colors.border)),
             ],
           ),
           const SizedBox(width: 12),
@@ -902,30 +694,15 @@ class _TimelineTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    event.title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
-                    ),
-                  ),
+                  Text(event.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                   if (event.description != null) ...[
                     const SizedBox(height: 2),
-                    Text(
-                      event.description!,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: context.colors.textMuted,
-                      ),
-                    ),
+                    Text(event.description!, style: TextStyle(fontSize: 12.5, color: context.colors.textMuted)),
                   ],
                   const SizedBox(height: 3),
                   Text(
-                    DateFormat('MMM d, h:mm a').format(event.createdAt),
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: context.colors.textMuted,
-                    ),
+                    formatDateTime(event.createdAt),
+                    style: TextStyle(fontSize: 11.5, color: context.colors.textMuted),
                   ),
                 ],
               ),

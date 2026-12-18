@@ -14,6 +14,8 @@ class SavedLocation {
     required this.longitude,
     required this.isDefault,
     this.placeNodeId,
+    this.landmarkId,
+    this.placePath,
     required this.createdAt,
   });
 
@@ -31,6 +33,8 @@ class SavedLocation {
       longitude: (json['longitude'] as num).toDouble(),
       isDefault: json['isDefault'] as bool,
       placeNodeId: json['placeNodeId'] as String?,
+      landmarkId: json['landmarkId'] as String?,
+      placePath: json['placePath'] as String?,
       createdAt: DateTime.parse(json['createdAt'] as String),
     );
   }
@@ -47,5 +51,7 @@ class SavedLocation {
   final double longitude;
   final bool isDefault;
   final String? placeNodeId;
+  final String? landmarkId;
+  final String? placePath;
   final DateTime createdAt;
 }

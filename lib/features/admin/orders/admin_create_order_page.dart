@@ -27,8 +27,7 @@ class AdminCreateOrderPage extends ConsumerStatefulWidget {
   const AdminCreateOrderPage({super.key});
 
   @override
-  ConsumerState<AdminCreateOrderPage> createState() =>
-      _AdminCreateOrderPageState();
+  ConsumerState<AdminCreateOrderPage> createState() => _AdminCreateOrderPageState();
 }
 
 class _AdminPackage {
@@ -125,9 +124,7 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
     super.dispose();
   }
 
-  bool get _validPhones =>
-      isValidNepaliMobileNumber(_senderPhone.text) &&
-      isValidNepaliMobileNumber(_receiverPhone.text);
+  bool get _validPhones => isValidNepaliMobileNumber(_senderPhone.text) && isValidNepaliMobileNumber(_receiverPhone.text);
 
   String? get _scheduleError {
     if (_deliveryType != DeliveryType.scheduled) return null;
@@ -147,14 +144,9 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
   });
 
   bool get _validCodAmount =>
-      _paymentMethod != PaymentMethod.cod ||
-      _codAmount.text.trim().isEmpty ||
-      (double.tryParse(_codAmount.text.trim()) ?? 0) > 0;
+      _paymentMethod != PaymentMethod.cod || _codAmount.text.trim().isEmpty || (double.tryParse(_codAmount.text.trim()) ?? 0) > 0;
 
-  bool _validLocation(
-    PickedLocation? location,
-    TextEditingController address,
-  ) => location != null && address.text.trim().isNotEmpty;
+  bool _validLocation(PickedLocation? location, TextEditingController address) => location != null && address.text.trim().isNotEmpty;
 
   String? _optionalText(TextEditingController controller) {
     final value = controller.text.trim();
@@ -171,15 +163,10 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
       _validCodAmount &&
       _scheduleError == null;
 
-  String _time(TimeOfDay value) =>
-      '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+  String _time(TimeOfDay value) => '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
 
   Future<void> _pickLocation({required bool pickup}) async {
-    final result = await LocationPicker.pickLocation(
-      context,
-      initialLocation: pickup ? _pickup : _delivery,
-      allowAll: true,
-    );
+    final result = await LocationPicker.pickLocation(context, initialLocation: pickup ? _pickup : _delivery, allowAll: true);
     if (result == null || !mounted) return;
     final fromList = result.placeNodeId != null;
     setState(() {
@@ -203,20 +190,14 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
   Future<void> _lookupReceiver() async {
     final phone = _receiverPhone.text.trim();
     if (!isValidNepaliMobileNumber(phone)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid receiver phone number.')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid receiver phone number.')));
       return;
     }
     try {
       final result = await ref.read(userRepositoryProvider).lookup(phone);
       if (!mounted) return;
       if (!result.exists) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No receiver found. You can enter new details.'),
-          ),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No receiver found. You can enter new details.')));
         return;
       }
       setState(() {
@@ -243,15 +224,9 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
       await _estimatePrice();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is ApiException
-                ? error.message
-                : 'Could not look up the receiver.',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error is ApiException ? error.message : 'Could not look up the receiver.')));
     }
   }
 
@@ -267,10 +242,7 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
   }
 
   Future<void> _pickTime({required bool start}) async {
-    final result = await showTimePicker(
-      context: context,
-      initialTime: start ? _start : _end,
-    );
+    final result = await showTimePicker(context: context, initialTime: start ? _start : _end);
     if (result == null) return;
     setState(() => start ? _start = result : _end = result);
   }
@@ -287,19 +259,9 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
           .read(pricingRepositoryProvider)
           .estimate(
             EstimateRequest(
-              pickup: Coordinates(
-                latitude: _pickup!.latitude,
-                longitude: _pickup!.longitude,
-              ),
-              delivery: Coordinates(
-                latitude: _delivery!.latitude,
-                longitude: _delivery!.longitude,
-              ),
-              totalWeightKg: _packages.fold(
-                0,
-                (sum, package) =>
-                    sum + (double.tryParse(package.weight.text.trim()) ?? 0),
-              ),
+              pickup: Coordinates(latitude: _pickup!.latitude, longitude: _pickup!.longitude),
+              delivery: Coordinates(latitude: _delivery!.latitude, longitude: _delivery!.longitude),
+              totalWeightKg: _packages.fold(0, (sum, package) => sum + (double.tryParse(package.weight.text.trim()) ?? 0)),
               hasDangerousGoods: _packages.any((package) => package.dangerous),
               deliveryType: _deliveryType,
               pickupPlaceNodeId: _pickup!.placeNodeId,
@@ -310,15 +272,9 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _estimate = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is ApiException
-                ? error.message
-                : 'Could not calculate the delivery estimate.',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error is ApiException ? error.message : 'Could not calculate the delivery estimate.')));
     } finally {
       if (mounted) setState(() => _estimating = false);
     }
@@ -334,30 +290,17 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
       final mimeType = 'image/$extension';
       final ticket = await ref
           .read(mediaRepositoryProvider)
-          .requestUploadUrl(
-            purpose: 'PACKAGE_IMAGE',
-            filename: file.name,
-            mimeType: mimeType,
-            sizeBytes: bytes.length,
-          );
+          .requestUploadUrl(purpose: 'PACKAGE_IMAGE', filename: file.name, mimeType: mimeType, sizeBytes: bytes.length);
       await ref
           .read(mediaRepositoryProvider)
-          .uploadBytes(
-            uploadUrl: ticket.uploadUrl,
-            bytes: Uint8List.fromList(bytes),
-            mimeType: mimeType,
-          );
+          .uploadBytes(uploadUrl: ticket.uploadUrl, bytes: Uint8List.fromList(bytes), mimeType: mimeType);
       package.imageAssetIds.add(ticket.assetId);
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is ApiException ? error.message : 'Could not upload image.',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error is ApiException ? error.message : 'Could not upload image.')));
     } finally {
       if (mounted) setState(() => package.uploadingImage = false);
     }
@@ -369,12 +312,8 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
       final message =
           _scheduleError ??
           (!_validCodAmount ? 'COD amount must be greater than zero.' : null) ??
-          (!_validPhones
-              ? 'Enter valid sender and receiver phone numbers.'
-              : 'Complete all required order fields.');
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+          (!_validPhones ? 'Enter valid sender and receiver phone numbers.' : 'Complete all required order fields.');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
       return;
     }
     setState(() => _submitting = true);
@@ -399,20 +338,12 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
             pickupContactName: _optionalText(_senderContactName),
             pickupContactPhone: _optionalText(_senderContactPhone),
             deliveryType: _deliveryType,
-            scheduledPickupDate: _deliveryType == DeliveryType.scheduled
-                ? _scheduledDate
-                : null,
-            pickupStartTime: _deliveryType == DeliveryType.scheduled
-                ? _time(_start)
-                : null,
-            pickupEndTime: _deliveryType == DeliveryType.scheduled
-                ? _time(_end)
-                : null,
+            scheduledPickupDate: _deliveryType == DeliveryType.scheduled ? _scheduledDate : null,
+            pickupStartTime: _deliveryType == DeliveryType.scheduled ? _time(_start) : null,
+            pickupEndTime: _deliveryType == DeliveryType.scheduled ? _time(_end) : null,
             payer: _payer,
             paymentMethod: _paymentMethod,
-            codAmount: _paymentMethod == PaymentMethod.cod
-                ? double.tryParse(_codAmount.text.trim())
-                : null,
+            codAmount: _paymentMethod == PaymentMethod.cod ? double.tryParse(_codAmount.text.trim()) : null,
             remarks: _remarks.text.trim(),
             receiverName: _receiverName.text.trim(),
             receiverPhoneNumber: _receiverPhone.text.trim(),
@@ -447,19 +378,13 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
           );
       ref.invalidate(adminOrdersProvider);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Order ${order.trackingNumber} created.')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Order ${order.trackingNumber} created.')));
       context.go('/admin/orders/${order.id}');
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is ApiException ? error.message : 'Could not create order.',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error is ApiException ? error.message : 'Could not create order.')));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -467,57 +392,33 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isAdmin =
-        ref.watch(authControllerProvider).user?.role == UserRole.admin;
+    final isAdmin = ref.watch(authControllerProvider).user?.role == UserRole.admin;
     if (!isAdmin) {
-      return const Scaffold(
-        body: Center(
-          child: Text('You do not have permission to create orders.'),
-        ),
-      );
+      return const Scaffold(body: Center(child: Text('You do not have permission to create orders.')));
     }
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(
-          onPressed: () => context.go('/admin'),
-          icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back to orders',
-        ),
+        leading: IconButton(onPressed: () => context.go('/admin'), icon: const Icon(Icons.arrow_back), tooltip: 'Back to orders'),
         title: const Text('New order'),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         children: [
           _section('Sender', [
-            AppTextField(
-              controller: _senderName,
-              label: 'Sender name *',
-              onChanged: (_) => setState(() {}),
-            ),
+            AppTextField(controller: _senderName, label: 'Sender name *', onChanged: (_) => setState(() {})),
             const SizedBox(height: 10),
             AppTextField(
               controller: _senderPhone,
               label: 'Sender phone *',
               keyboardType: TextInputType.phone,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(10),
-              ],
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 10),
-            AppTextField(
-              controller: _senderEmail,
-              label: 'Sender email (optional)',
-              keyboardType: TextInputType.emailAddress,
-            ),
+            AppTextField(controller: _senderEmail, label: 'Sender email (optional)', keyboardType: TextInputType.emailAddress),
           ]),
           _section('Pickup location', [
-            _LocationButton(
-              label: 'Pickup location *',
-              location: _pickup,
-              onTap: () => _pickLocation(pickup: true),
-            ),
+            _LocationButton(label: 'Pickup location *', location: _pickup, onTap: () => _pickLocation(pickup: true)),
             const SizedBox(height: 10),
             _LocationFields(
               address: _pickupAddress,
@@ -529,16 +430,9 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
               onChanged: () => setState(() {}),
             ),
             const SizedBox(height: 10),
-            AppTextField(
-              controller: _senderContactName,
-              label: 'Pickup contact (optional)',
-            ),
+            AppTextField(controller: _senderContactName, label: 'Pickup contact (optional)'),
             const SizedBox(height: 10),
-            AppTextField(
-              controller: _senderContactPhone,
-              label: 'Pickup contact phone (optional)',
-              keyboardType: TextInputType.phone,
-            ),
+            AppTextField(controller: _senderContactPhone, label: 'Pickup contact phone (optional)', keyboardType: TextInputType.phone),
           ]),
           _section('Receiver', [
             Row(
@@ -549,42 +443,23 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
                     controller: _receiverPhone,
                     label: 'Receiver phone *',
                     keyboardType: TextInputType.phone,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(10),
-                    ],
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
                     onChanged: (_) => setState(() {}),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: IconButton(
-                    onPressed: _lookupReceiver,
-                    icon: const Icon(LucideIcons.search),
-                    tooltip: 'Look up receiver',
-                  ),
+                  child: IconButton(onPressed: _lookupReceiver, icon: const Icon(LucideIcons.search), tooltip: 'Look up receiver'),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            AppTextField(
-              controller: _receiverName,
-              label: 'Receiver name *',
-              onChanged: (_) => setState(() {}),
-            ),
+            AppTextField(controller: _receiverName, label: 'Receiver name *', onChanged: (_) => setState(() {})),
             const SizedBox(height: 10),
-            AppTextField(
-              controller: _receiverEmail,
-              label: 'Receiver email (optional)',
-              keyboardType: TextInputType.emailAddress,
-            ),
+            AppTextField(controller: _receiverEmail, label: 'Receiver email (optional)', keyboardType: TextInputType.emailAddress),
             const SizedBox(height: 10),
-            _LocationButton(
-              label: 'Delivery location *',
-              location: _delivery,
-              onTap: () => _pickLocation(pickup: false),
-            ),
+            _LocationButton(label: 'Delivery location *', location: _delivery, onTap: () => _pickLocation(pickup: false)),
             const SizedBox(height: 10),
             _LocationFields(
               address: _deliveryAddress,
@@ -623,11 +498,7 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
             for (final option in [
               (DeliveryType.express, 'Express', 'Pickup as soon as possible'),
               (DeliveryType.normal, 'Normal', 'Standard delivery service'),
-              (
-                DeliveryType.scheduled,
-                'Scheduled',
-                'Choose a pickup time slot',
-              ),
+              (DeliveryType.scheduled, 'Scheduled', 'Choose a pickup time slot'),
             ])
               _DeliveryOption(
                 type: option.$1,
@@ -665,14 +536,7 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
             DropdownButtonFormField<PaymentMethod>(
               value: _paymentMethod,
               decoration: const InputDecoration(labelText: 'Payment method'),
-              items: PaymentMethod.values
-                  .map(
-                    (method) => DropdownMenuItem(
-                      value: method,
-                      child: Text(_paymentLabel(method)),
-                    ),
-                  )
-                  .toList(),
+              items: PaymentMethod.values.map((method) => DropdownMenuItem(value: method, child: Text(_paymentLabel(method)))).toList(),
               onChanged: (value) => setState(() => _paymentMethod = value!),
             ),
             if (_paymentMethod == PaymentMethod.cod) ...[
@@ -680,9 +544,7 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
               AppTextField(
                 controller: _codAmount,
                 label: 'Cash to collect from receiver (optional)',
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: 8),
@@ -696,18 +558,12 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
             if (_estimating)
               const Center(child: CircularProgressIndicator())
             else if (_estimate == null)
-              Text(
-                'Choose locations and enter package weight to calculate pricing.',
-                style: TextStyle(color: context.colors.textMuted),
-              )
+              Text('Choose locations and enter package weight to calculate pricing.', style: TextStyle(color: context.colors.textMuted))
             else
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Delivery charge: ${_estimate!.amount} ${_estimate!.currency}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
+                  Text('Delivery charge: ${_estimate!.amount} ${_estimate!.currency}', style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 4),
                   Text(
                     'Distance: ${_estimate!.distanceKm.toStringAsFixed(1)} km · '
@@ -718,12 +574,7 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
           ]),
           AppTextField(controller: _remarks, label: 'Remarks (optional)'),
           const SizedBox(height: 20),
-          PrimaryButton(
-            label: 'Create order',
-            enabled: _isValid,
-            loading: _submitting,
-            onPressed: _submit,
-          ),
+          PrimaryButton(label: 'Create order', enabled: _isValid, loading: _submitting, onPressed: _submit),
         ],
       ),
     );
@@ -775,34 +626,18 @@ class _LocationFields extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      AppTextField(
-        controller: address,
-        label: 'Address *',
-        onChanged: (_) => onChanged(),
-      ),
+      AppTextField(controller: address, label: 'Address *', onChanged: (_) => onChanged()),
       const SizedBox(height: 8),
-      AppTextField(
-        controller: landmark,
-        label: 'Landmark',
-        onChanged: (_) => onChanged(),
-      ),
+      AppTextField(controller: landmark, label: 'Landmark', onChanged: (_) => onChanged()),
       const SizedBox(height: 8),
       Row(
         children: [
           Expanded(
-            child: AppTextField(
-              controller: city,
-              label: 'City',
-              onChanged: (_) => onChanged(),
-            ),
+            child: AppTextField(controller: city, label: 'City', onChanged: (_) => onChanged()),
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: AppTextField(
-              controller: state,
-              label: 'State',
-              onChanged: (_) => onChanged(),
-            ),
+            child: AppTextField(controller: state, label: 'State', onChanged: (_) => onChanged()),
           ),
         ],
       ),
@@ -819,11 +654,7 @@ class _LocationFields extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: AppTextField(
-              controller: country,
-              label: 'Country',
-              onChanged: (_) => onChanged(),
-            ),
+            child: AppTextField(controller: country, label: 'Country', onChanged: (_) => onChanged()),
           ),
         ],
       ),
@@ -832,11 +663,7 @@ class _LocationFields extends StatelessWidget {
 }
 
 class _LocationButton extends StatelessWidget {
-  const _LocationButton({
-    required this.label,
-    required this.location,
-    required this.onTap,
-  });
+  const _LocationButton({required this.label, required this.location, required this.onTap});
 
   final String label;
   final PickedLocation? location;
@@ -852,21 +679,13 @@ class _LocationButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: context.colors.cardAlt,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: location == null ? context.colors.border : AppColors.primary,
-          ),
+          border: Border.all(color: location == null ? context.colors.border : AppColors.primary),
         ),
         child: Row(
           children: [
             const Icon(LucideIcons.mapPin),
             const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                location?.address ?? location?.name ?? label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            Expanded(child: Text(location?.address ?? location?.name ?? label, maxLines: 2, overflow: TextOverflow.ellipsis)),
             const Icon(LucideIcons.chevronRight, size: 18),
           ],
         ),
@@ -903,14 +722,9 @@ class _DeliveryOption extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
-            color: selected
-                ? AppColors.primary.withValues(alpha: 0.16)
-                : context.colors.cardAlt,
+            color: selected ? AppColors.primary.withValues(alpha: 0.16) : context.colors.cardAlt,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? AppColors.primary : context.colors.border,
-              width: selected ? 1.5 : 1,
-            ),
+            border: Border.all(color: selected ? AppColors.primary : context.colors.border, width: selected ? 1.5 : 1),
           ),
           child: RadioListTile<DeliveryType>(
             value: type,
@@ -946,44 +760,29 @@ class _ScheduleFields extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     children: [
       _PickerTile(
-        label: date == null
-            ? 'Pickup date *'
-            : DateFormat('MMM d, y').format(date!),
+        label: date == null ? 'Pickup date *' : DateFormat('MMM d, y').format(date!),
         icon: LucideIcons.calendarClock,
         onTap: onDate,
       ),
       Row(
         children: [
           Expanded(
-            child: _PickerTile(
-              label: 'From ${_format(start)}',
-              icon: LucideIcons.clock3,
-              onTap: onStart,
-            ),
+            child: _PickerTile(label: 'From ${_format(start)}', icon: LucideIcons.clock3, onTap: onStart),
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: _PickerTile(
-              label: 'Until ${_format(end)}',
-              icon: LucideIcons.clock3,
-              onTap: onEnd,
-            ),
+            child: _PickerTile(label: 'Until ${_format(end)}', icon: LucideIcons.clock3, onTap: onEnd),
           ),
         ],
       ),
     ],
   );
 
-  String _format(TimeOfDay time) =>
-      '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+  String _format(TimeOfDay time) => '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
 }
 
 class _PickerTile extends StatelessWidget {
-  const _PickerTile({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
+  const _PickerTile({required this.label, required this.icon, required this.onTap});
 
   final String label;
   final IconData icon;
@@ -996,10 +795,7 @@ class _PickerTile extends StatelessWidget {
     child: Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: context.colors.cardAlt,
-        borderRadius: BorderRadius.circular(14),
-      ),
+      decoration: BoxDecoration(color: context.colors.cardAlt, borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
           Icon(icon, size: 18),
@@ -1042,11 +838,7 @@ class _PackageEditor extends StatelessWidget {
           children: [
             Expanded(
               flex: 3,
-              child: AppTextField(
-                controller: package.name,
-                hint: 'Package name',
-                onChanged: (_) => onChanged(),
-              ),
+              child: AppTextField(controller: package.name, hint: 'Package name', onChanged: (_) => onChanged()),
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -1054,9 +846,7 @@ class _PackageEditor extends StatelessWidget {
               child: AppTextField(
                 controller: package.weight,
                 hint: 'Weight (kg)',
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 onChanged: (_) => onChanged(),
               ),
             ),
@@ -1069,30 +859,21 @@ class _PackageEditor extends StatelessWidget {
                 children: [
                   Expanded(
                     child: InkWell(
-                      onTap: () => setInner(
-                        () => package.moreInfoExpanded =
-                            !package.moreInfoExpanded,
-                      ),
+                      onTap: () => setInner(() => package.moreInfoExpanded = !package.moreInfoExpanded),
                       borderRadius: BorderRadius.circular(10),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         child: Row(
                           children: [
                             Icon(
-                              package.moreInfoExpanded
-                                  ? LucideIcons.chevronDown
-                                  : LucideIcons.chevronRight,
+                              package.moreInfoExpanded ? LucideIcons.chevronDown : LucideIcons.chevronRight,
                               size: 16,
                               color: context.colors.textMuted,
                             ),
                             const SizedBox(width: 6),
                             Text(
                               'More information',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: context.colors.textMuted,
-                              ),
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: context.colors.textMuted),
                             ),
                           ],
                         ),
@@ -1102,11 +883,7 @@ class _PackageEditor extends StatelessWidget {
                   if (canRemove)
                     IconButton(
                       onPressed: onRemove,
-                      icon: const Icon(
-                        LucideIcons.trash2,
-                        size: 18,
-                        color: AppColors.danger,
-                      ),
+                      icon: const Icon(LucideIcons.trash2, size: 18, color: AppColors.danger),
                     ),
                 ],
               ),
@@ -1116,27 +893,15 @@ class _PackageEditor extends StatelessWidget {
                     Row(
                       children: [
                         Expanded(
-                          child: AppTextField(
-                            controller: package.length,
-                            hint: 'Length (in)',
-                            keyboardType: TextInputType.number,
-                          ),
+                          child: AppTextField(controller: package.length, hint: 'Length (in)', keyboardType: TextInputType.number),
                         ),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: AppTextField(
-                            controller: package.width,
-                            hint: 'Width (in)',
-                            keyboardType: TextInputType.number,
-                          ),
+                          child: AppTextField(controller: package.width, hint: 'Width (in)', keyboardType: TextInputType.number),
                         ),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: AppTextField(
-                            controller: package.height,
-                            hint: 'Height (in)',
-                            keyboardType: TextInputType.number,
-                          ),
+                          child: AppTextField(controller: package.height, hint: 'Height (in)', keyboardType: TextInputType.number),
                         ),
                       ],
                     ),
@@ -1180,13 +945,12 @@ class _PackageEditor extends StatelessWidget {
     ),
   );
 
-  Widget _flag(String label, bool value, ValueChanged<bool> onChanged) =>
-      CheckboxListTile(
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-        value: value,
-        title: Text(label, style: const TextStyle(fontSize: 12.5)),
-        onChanged: (next) => onChanged(next ?? false),
-        controlAffinity: ListTileControlAffinity.leading,
-      );
+  Widget _flag(String label, bool value, ValueChanged<bool> onChanged) => CheckboxListTile(
+    dense: true,
+    contentPadding: EdgeInsets.zero,
+    value: value,
+    title: Text(label, style: const TextStyle(fontSize: 12.5)),
+    onChanged: (next) => onChanged(next ?? false),
+    controlAffinity: ListTileControlAffinity.leading,
+  );
 }

@@ -64,6 +64,13 @@ Future<void> _showLocalNotification(RemoteMessage message) async {
         importance: Importance.high,
         priority: Priority.high,
       ),
+      iOS: const DarwinNotificationDetails(
+        presentAlert: true,
+        presentBanner: true,
+        presentList: true,
+        presentSound: true,
+        presentBadge: true,
+      ),
     ),
     payload: message.data['orderId'] as String?,
   );

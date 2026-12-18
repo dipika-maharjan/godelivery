@@ -6,10 +6,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/notifications/push_notifications_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/floating_nav.dart';
 import '../../providers/notifications_provider.dart';
 import 'deliveries/my_deliveries_page.dart';
 import 'earnings/rider_earnings_page.dart';
 import 'jobs/available_jobs_page.dart';
+import 'live/shift_live_location.dart';
 import 'profile/rider_profile_page.dart';
 
 enum RiderTab { jobs, deliveries, earnings, profile }
@@ -32,6 +34,8 @@ class _RiderShellState extends ConsumerState<RiderShell> {
     // pushes are how they find out about new jobs without polling.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(pushNotificationsServiceProvider).initialize();
+      // Resume the shift-wide live location if it was left on.
+      ref.read(shiftLiveLocationProvider.notifier).restore();
     });
   }
 
@@ -74,7 +78,7 @@ class _RiderShellState extends ConsumerState<RiderShell> {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 24,
+            bottom: kFloatingNavBottom,
             child: Center(child: _NavPill(current: _tab, onChanged: _goToTab)),
           ),
         ],

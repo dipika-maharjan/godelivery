@@ -8,7 +8,7 @@ class NepalGeo {
   static const double minLongitude = 85.15;
   static const double maxLongitude = 85.55;
 
-  /// Thamel-ish center of the valley, used as the default map camera target.
+  /// Thamel center of the valley, used as the default map camera target.
   static const (double, double) defaultMapCenter = (27.7172, 85.3240);
 
   static bool isWithinKathmanduValley(double latitude, double longitude) {

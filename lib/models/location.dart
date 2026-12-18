@@ -13,6 +13,7 @@ class LocationInput {
     this.placeId,
     this.formattedAddress,
     this.placeNodeId,
+    this.landmarkId,
   });
 
   final String? label;
@@ -29,6 +30,10 @@ class LocationInput {
   /// Picked from the admin's place list instead of the map.
   final String? placeNodeId;
 
+  /// A listed landmark picked from search; the server fills [landmark] from
+  /// it. Leave null for a typed-in landmark (it becomes a pending suggestion).
+  final String? landmarkId;
+
   Map<String, dynamic> toJson() {
     return {
       if (label != null) 'label': label,
@@ -43,6 +48,7 @@ class LocationInput {
       if (placeId != null) 'placeId': placeId,
       if (formattedAddress != null) 'formattedAddress': formattedAddress,
       if (placeNodeId != null) 'placeNodeId': placeNodeId,
+      if (landmarkId != null) 'landmarkId': landmarkId,
     };
   }
 }
@@ -62,6 +68,7 @@ class LocationResponse {
     required this.longitude,
     this.placeNodeId,
     this.placePath,
+    this.landmarkId,
   });
 
   factory LocationResponse.fromJson(Map<String, dynamic> json) {
@@ -78,6 +85,7 @@ class LocationResponse {
       longitude: (json['longitude'] as num).toDouble(),
       placeNodeId: json['placeNodeId'] as String?,
       placePath: json['placePath'] as String?,
+      landmarkId: json['landmarkId'] as String?,
     );
   }
 
@@ -93,4 +101,5 @@ class LocationResponse {
   final double longitude;
   final String? placeNodeId;
   final String? placePath;
+  final String? landmarkId;
 }

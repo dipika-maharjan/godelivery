@@ -45,4 +45,66 @@ class ApiKeysRepository {
       throw ApiException.fromDioException(e);
     }
   }
+
+  /// Admin: partner tokens across accounts. [status]: active, revoked or expired.
+  Future<List<AdminApiKey>> adminList({String? userId, String? partnerId, String? q, String? status}) async {
+    try {
+      final response = await _dio.get(
+        '/api-keys/admin',
+        queryParameters: {
+          'userId': ?userId,
+          'partnerId': ?partnerId,
+          if (q != null && q.isNotEmpty) 'q': q,
+          'status': ?status,
+        },
+      );
+      return (response.data as List).map((e) => AdminApiKey.fromJson(e as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  /// Admin: create a token acting as [userId], or as the account of
+  /// [partnerId]; the secret is returned once.
+  Future<CreatedApiKey> adminCreate({
+    String? userId,
+    String? partnerId,
+    required String name,
+    List<String>? scopes,
+    DateTime? expiresAt,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/api-keys/admin',
+        data: {
+          'userId': ?userId,
+          'partnerId': ?partnerId,
+          'name': name,
+          'scopes': ?scopes,
+          if (expiresAt != null) 'expiresAt': expiresAt.toUtc().toIso8601String(),
+        },
+      );
+      return CreatedApiKey.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  /// Admin: partner accounts, for picking who a new token is for.
+  Future<List<PartnerOption>> adminPartners() async {
+    try {
+      final response = await _dio.get('/partner-accounts');
+      return (response.data as List).map((e) => PartnerOption.fromJson(e as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  Future<void> adminRevoke(String id) async {
+    try {
+      await _dio.delete('/api-keys/admin/$id');
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
 }

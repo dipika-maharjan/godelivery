@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/share_helper.dart';
@@ -11,6 +10,7 @@ import '../../providers/tracking_provider.dart';
 import '../../widgets/live_rider_map_card.dart';
 import '../../widgets/order_status_chip.dart';
 import '../../widgets/package_flags_row.dart';
+import '../../core/utils/date_format.dart';
 
 const _trackingWebBaseUrl = 'https://godelivery.godokan.com/track';
 
@@ -298,7 +298,7 @@ class _TimelineTile extends StatelessWidget {
                   ],
                   const SizedBox(height: 3),
                   Text(
-                    DateFormat('MMM d, h:mm a').format(event.createdAt),
+                    formatDateTime(event.createdAt),
                     style: TextStyle(
                       fontSize: 11.5,
                       color: context.colors.textMuted,

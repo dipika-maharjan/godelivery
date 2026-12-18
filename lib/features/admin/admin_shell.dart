@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/notifications/push_notifications_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/floating_nav.dart';
 import '../../providers/notifications_provider.dart';
 import 'more/admin_more_page.dart';
 import 'orders/admin_orders_page.dart';
@@ -43,11 +44,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   void _goToTab(AdminTab tab) {
     if (tab != _tab) HapticFeedback.selectionClick();
     setState(() => _tab = tab);
-    _pageController.animateToPage(
-      tab.index,
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-    );
+    _pageController.animateToPage(tab.index, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
   }
 
   @override
@@ -65,16 +62,14 @@ class _AdminShellState extends ConsumerState<AdminShell> {
               AdminMorePage(),
             ],
           ),
-          Positioned(
-            top: MediaQuery.of(context).padding.top + 8,
-            right: 20,
-            child: const _NotificationBellButton(),
-          ),
+          Positioned(top: MediaQuery.of(context).padding.top + 8, right: 20, child: const _NotificationBellButton()),
           Positioned(
             left: 0,
             right: 0,
-            bottom: 24,
-            child: Center(child: _NavPill(current: _tab, onChanged: _goToTab)),
+            bottom: kFloatingNavBottom,
+            child: Center(
+              child: _NavPill(current: _tab, onChanged: _goToTab),
+            ),
           ),
         ],
       ),
@@ -99,20 +94,12 @@ class _NotificationBellButton extends ConsumerWidget {
           color: context.colors.card,
           shape: BoxShape.circle,
           border: Border.all(color: context.colors.border),
-          boxShadow: [
-            BoxShadow(
-              color: context.colors.shadowSoft,
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          boxShadow: [BoxShadow(color: context.colors.shadowSoft, blurRadius: 12, offset: const Offset(0, 4))],
         ),
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            Center(
-              child: Icon(LucideIcons.bell, size: 19, color: context.colors.text),
-            ),
+            Center(child: Icon(LucideIcons.bell, size: 19, color: context.colors.text)),
             if (unreadCount > 0)
               Positioned(
                 top: 2,
@@ -128,11 +115,7 @@ class _NotificationBellButton extends ConsumerWidget {
                   child: Text(
                     unreadCount > 9 ? '9+' : '$unreadCount',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                    ),
+                    style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
                   ),
                 ),
               ),
@@ -157,13 +140,7 @@ class _NavPill extends StatelessWidget {
         color: context.colors.card,
         borderRadius: BorderRadius.circular(30),
         border: Border.all(color: context.colors.border),
-        boxShadow: [
-          BoxShadow(
-            color: context.colors.shadowSoft,
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        boxShadow: [BoxShadow(color: context.colors.shadowSoft, blurRadius: 16, offset: const Offset(0, 6))],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -174,24 +151,14 @@ class _NavPill extends StatelessWidget {
             selected: current == AdminTab.orders,
             onTap: () => onChanged(AdminTab.orders),
           ),
-          _NavItem(
-            icon: LucideIcons.bike,
-            label: 'Riders',
-            selected: current == AdminTab.riders,
-            onTap: () => onChanged(AdminTab.riders),
-          ),
+          _NavItem(icon: LucideIcons.bike, label: 'Riders', selected: current == AdminTab.riders, onTap: () => onChanged(AdminTab.riders)),
           _NavItem(
             icon: LucideIcons.banknote,
             label: 'Payouts',
             selected: current == AdminTab.payouts,
             onTap: () => onChanged(AdminTab.payouts),
           ),
-          _NavItem(
-            icon: LucideIcons.menu,
-            label: 'More',
-            selected: current == AdminTab.more,
-            onTap: () => onChanged(AdminTab.more),
-          ),
+          _NavItem(icon: LucideIcons.menu, label: 'More', selected: current == AdminTab.more, onTap: () => onChanged(AdminTab.more)),
         ],
       ),
     );
@@ -199,12 +166,7 @@ class _NavPill extends StatelessWidget {
 }
 
 class _NavItem extends StatelessWidget {
-  const _NavItem({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+  const _NavItem({required this.icon, required this.label, required this.selected, required this.onTap});
 
   final IconData icon;
   final String label;
@@ -221,10 +183,7 @@ class _NavItem extends StatelessWidget {
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(24),
-        ),
+        decoration: BoxDecoration(color: selected ? AppColors.primary : Colors.transparent, borderRadius: BorderRadius.circular(24)),
         child: AnimatedSize(
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,

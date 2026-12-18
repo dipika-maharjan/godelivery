@@ -21,6 +21,11 @@ import '../../widgets/package_flags_row.dart';
 import '../../widgets/package_images_row.dart';
 import '../../widgets/pdf_viewer_page.dart';
 import '../account/report_problem_sheet.dart';
+import '../../models/payment_qr.dart';
+import '../payments/payment_qr_sheet.dart';
+import 'payment_proofs.dart';
+import 'rate_rider_card.dart';
+import '../../core/utils/date_format.dart';
 
 const _trackingWebBaseUrl = 'https://godelivery.godokan.com/track';
 
@@ -161,6 +166,8 @@ class _OrderDetailBodyState extends ConsumerState<_OrderDetailBody> {
         longitude: current.longitude,
         address: current.addressLine,
         placeNodeId: current.placeNodeId,
+        landmark: current.landmark,
+        landmarkId: current.landmarkId,
         name: current.label,
       ),
     );
@@ -177,6 +184,7 @@ class _OrderDetailBodyState extends ConsumerState<_OrderDetailBody> {
               latitude: picked.latitude,
               longitude: picked.longitude,
               landmark: picked.landmark,
+              landmarkId: picked.landmarkId,
               placeNodeId: picked.placeNodeId,
             ),
           );
@@ -387,6 +395,35 @@ class _OrderDetailBodyState extends ConsumerState<_OrderDetailBody> {
           ),
         ),
         const SizedBox(height: 24),
+        if (customerProofKinds(order, currentUserId).isNotEmpty) ...[
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () => showPaymentQr(
+                context,
+                orderId: order.id,
+                kinds: [
+                  for (final k in customerProofKinds(order, currentUserId))
+                    k == PaymentProofKind.codAmount
+                        ? OrderPaymentQrKind.codAmount
+                        : OrderPaymentQrKind.deliveryCharge,
+                ],
+              ),
+              icon: const Icon(LucideIcons.qrCode, size: 18),
+              label: const Text('Pay now'),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (customerProofKinds(order, currentUserId).isNotEmpty ||
+            order.paymentProofs.isNotEmpty) ...[
+          PaymentProofsSection(
+            order: order,
+            allowedKinds: customerProofKinds(order, currentUserId),
+          ),
+          const SizedBox(height: 24),
+        ],
+        RateRiderSection(order: order, userId: currentUserId),
         if (liveTrackableStatuses.contains(order.status)) ...[
           LiveRiderMapCard.forOrder(order.id),
           const SizedBox(height: 24),
@@ -438,7 +475,7 @@ class _PaymentSummary extends StatelessWidget {
         ),
         _PaymentPill(
           icon: LucideIcons.userRound,
-          label: orderPayerLabel(order.payer),
+          label: order.payer == OrderPayer.sender ? 'Sender pays' : 'Receiver pays',
           color: context.colors.text,
           background: context.colors.cardAlt,
         ),
@@ -613,7 +650,7 @@ class _TimelineTile extends StatelessWidget {
                   ],
                   const SizedBox(height: 3),
                   Text(
-                    DateFormat('MMM d, h:mm a').format(event.createdAt),
+                    formatDateTime(event.createdAt),
                     style: TextStyle(
                       fontSize: 11.5,
                       color: context.colors.textMuted,

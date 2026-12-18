@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/floating_nav.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -10,6 +11,8 @@ import '../../../models/order.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/rider_jobs_provider.dart';
 import '../../../widgets/order_list_tile.dart';
+import '../order_leg.dart';
+import '../widgets/cash_to_collect.dart';
 
 class MyDeliveriesPage extends ConsumerStatefulWidget {
   const MyDeliveriesPage({super.key});
@@ -23,14 +26,13 @@ class _MyDeliveriesPageState extends ConsumerState<MyDeliveriesPage> {
   bool _isRemoving = false;
 
   String? _giveUpLeg(Order order, String? riderId) {
-    if (riderId == null) return null;
-    if (order.pickupRider?.id == riderId &&
+    final leg = activeRiderLeg(order, riderId);
+    if (leg == OrderLeg.pickup &&
         (order.status == OrderStatus.pending ||
             order.status == OrderStatus.confirmed)) {
       return 'PICKUP';
     }
-    if (order.deliveryRider?.id == riderId &&
-        order.status == OrderStatus.atWarehouse) {
+    if (leg == OrderLeg.delivery && order.status == OrderStatus.atWarehouse) {
       return 'DELIVERY';
     }
     return null;
@@ -255,16 +257,26 @@ class _MyDeliveriesPageState extends ConsumerState<MyDeliveriesPage> {
                   }
                   return ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, floatingNavClearance(context)),
                     itemCount: list.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
                       final order = list[index];
                       final canGiveUp = _giveUpLeg(order, riderId) != null;
+                      final leg = activeRiderLeg(order, riderId);
+                      final isPickupLeg = leg == OrderLeg.pickup;
                       return OrderListTile(
                         order: order,
-                        counterpartyName: order.receiverName,
-                        counterpartyLabel: 'To',
+                        counterpartyName: isPickupLeg
+                            ? (order.pickupContactName ??
+                                  order.senderShopName ??
+                                  order.senderName ??
+                                  order.senderPhoneNumber)
+                            : order.receiverName,
+                        counterpartyLabel: isPickupLeg ? 'Pick up from' : 'To',
+                        footer: leg == null
+                            ? null
+                            : CashToCollectStrip(order: order, leg: leg),
                         selected: _selectedOrderIds.contains(order.id),
                         selectionMode: selectionMode,
                         onSelectionChanged: selectionMode && canGiveUp

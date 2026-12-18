@@ -20,6 +20,7 @@ import '../core/maps/photon_search.dart';
 import '../core/theme/app_theme.dart';
 import '../data/places_repository.dart';
 import '../models/place.dart';
+import 'landmark_field.dart';
 import 'place_list_picker_page.dart';
 
 /// A location picked by the user, independent of which map provider
@@ -32,6 +33,7 @@ class PickedLocation {
     this.address,
     this.placeNodeId,
     this.landmark,
+    this.landmarkId,
   });
 
   final double latitude;
@@ -42,11 +44,42 @@ class PickedLocation {
   /// Set when picked from the admin's place list (then [address] is the place path).
   final String? placeNodeId;
   final String? landmark;
+
+  /// Set when [landmark] is a listed landmark picked from search.
+  final String? landmarkId;
+
+  PickedLocation copyWith({double? latitude, double? longitude}) => PickedLocation(
+    latitude: latitude ?? this.latitude,
+    longitude: longitude ?? this.longitude,
+    name: name,
+    address: address,
+    placeNodeId: placeNodeId,
+    landmark: landmark,
+    landmarkId: landmarkId,
+  );
 }
 
 const _outOfAreaMessage =
     'GoDelivery only serves the Kathmandu valley right now. Please pick a '
     'location within Kathmandu, Lalitpur, or Bhaktapur.';
+
+/// How the map picker behaves.
+class _MapPickerOptions {
+  const _MapPickerOptions({
+    this.title = 'Choose location',
+    this.askLandmark = false,
+    this.landmarkRequired = false,
+    this.fineTune = false,
+  });
+
+  final String title;
+  final bool askLandmark;
+  final bool landmarkRequired;
+
+  /// Adjusting the pin of a list-picked place: keeps the address (place
+  /// path), place node and landmark; only the coordinates change.
+  final bool fineTune;
+}
 
 /// Full-screen picker: routes to Baato, Galli, or OpenStreetMap depending on
 /// which provider's monthly quota (see `AppConfig`) is still available.
@@ -59,6 +92,7 @@ class LocationPicker {
     BuildContext context, {
     PickedLocation? initialLocation,
     bool allowAll = false,
+    bool askLandmark = true,
   }) async {
     PublicPlaces places = PublicPlaces.fallback;
     try {
@@ -81,13 +115,13 @@ class LocationPicker {
               ListTile(
                 leading: const Icon(LucideIcons.listTree),
                 title: const Text('Choose from list'),
-                subtitle: const Text('Pick your area from the list'),
+                subtitle: const Text('Pick your area, then fine-tune the pin'),
                 onTap: () => Navigator.of(context).pop('list'),
               ),
               ListTile(
                 leading: const Icon(LucideIcons.mapPin),
                 title: const Text('Pick on map'),
-                subtitle: const Text('Drop a pin on the exact spot'),
+                subtitle: const Text('Move the map under the pin to the exact spot'),
                 onTap: () => Navigator.of(context).pop('map'),
               ),
               const SizedBox(height: 8),
@@ -101,16 +135,40 @@ class LocationPicker {
     if (useList) {
       return Navigator.of(context).push<PickedLocation>(
         MaterialPageRoute(
-          builder: (_) => PlaceListPickerPage(places: places, initial: initialLocation),
+          builder: (_) => PlaceListPickerPage(
+            places: places,
+            initial: initialLocation,
+            askLandmark: askLandmark,
+          ),
         ),
       );
     }
-    return _pickOnMap(context, initialLocation);
+    return _pickOnMap(
+      context,
+      initialLocation,
+      _MapPickerOptions(
+        askLandmark: askLandmark && places.landmarkEnabled,
+        landmarkRequired: places.landmarkEnabled && places.landmarkRequired,
+      ),
+    );
   }
+
+  /// Map only, starting at [initial]: lets the user drag the map under the
+  /// pin to correct the exact spot. Keeps the address, place node and
+  /// landmark of [initial] — only the coordinates change.
+  static Future<PickedLocation?> adjustPin(
+    BuildContext context,
+    PickedLocation initial,
+  ) => _pickOnMap(
+    context,
+    initial,
+    const _MapPickerOptions(title: 'Adjust pin', fineTune: true),
+  );
 
   static Future<PickedLocation?> _pickOnMap(
     BuildContext context,
     PickedLocation? initialLocation,
+    _MapPickerOptions options,
   ) async {
     final provider = await MapProviderResolver.resolveActiveProvider();
     await MapProviderResolver.recordUse(provider);
@@ -121,16 +179,18 @@ class LocationPicker {
           MaterialPageRoute(
             builder: (_) => _BaatoLocationPickerPage(
               initialLocation: initialLocation,
+              options: options,
             ),
           ),
         );
       case MapProviderKind.galli:
-        return _pickWithGalli(context, initialLocation);
+        return _pickWithGalli(context, initialLocation, options);
       case MapProviderKind.osm:
         return Navigator.of(context).push<PickedLocation>(
           MaterialPageRoute(
             builder: (_) => _OsmLocationPickerPage(
               initialLocation: initialLocation,
+              options: options,
             ),
           ),
         );
@@ -185,6 +245,374 @@ class LocationPreview extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
+// Shared centre-pin picker logic
+// ---------------------------------------------------------------------------
+
+/// Device geocoder fallback: "name, street, locality, area".
+Future<String?> _deviceReverseGeocode(double latitude, double longitude) async {
+  try {
+    final places = await placemarkFromCoordinates(latitude, longitude);
+    if (places.isEmpty) return null;
+    final place = places.first;
+    final parts = [
+      place.name,
+      place.street,
+      place.locality,
+      place.administrativeArea,
+    ].where((part) => part != null && part.trim().isNotEmpty).toSet();
+    return parts.isEmpty ? null : parts.join(', ');
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<Position?> _currentPosition() async {
+  try {
+    if (!await Geolocator.isLocationServiceEnabled()) return null;
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      return null;
+    }
+    return await Geolocator.getCurrentPosition();
+  } catch (_) {
+    return null;
+  }
+}
+
+/// The pin stays fixed at the centre of the map; the user pans the map under
+/// it (or taps a spot to fly there). Each time the map settles the centre is
+/// taken as the location and reverse-geocoded — unless the user has typed
+/// their own address.
+abstract class _CenterPinPickerState<T extends StatefulWidget> extends State<T> {
+  PickedLocation? get initialLocation;
+  _MapPickerOptions get options;
+
+  late double selectedLat;
+  late double selectedLng;
+  String? address;
+  bool addressEdited = false;
+  bool editingAddress = false;
+  bool moving = false;
+  bool locating = false;
+  bool geocoding = false;
+  LandmarkValue landmark = LandmarkValue.empty;
+  final addressController = TextEditingController();
+  int _geocodeSeq = 0;
+  bool _skipNextGeocode = false;
+
+  bool get insideArea => NepalGeo.isWithinKathmanduValley(selectedLat, selectedLng);
+
+  /// Moves the map so its centre is at the given point.
+  Future<void> moveCamera(double latitude, double longitude);
+
+  /// Provider-specific reverse geocoding (falls back to the device geocoder).
+  Future<String?> reverseGeocode(double latitude, double longitude) =>
+      _deviceReverseGeocode(latitude, longitude);
+
+  bool get hasValidInitial {
+    final i = initialLocation;
+    return i != null && NepalGeo.isWithinKathmanduValley(i.latitude, i.longitude);
+  }
+
+  void initPicker() {
+    final initial = initialLocation;
+    if (hasValidInitial) {
+      selectedLat = initial!.latitude;
+      selectedLng = initial.longitude;
+      address = initial.address ?? initial.name;
+      // Don't overwrite an address the user already has on the first settle.
+      _skipNextGeocode = address != null;
+    } else {
+      selectedLat = NepalGeo.defaultMapCenter.$1;
+      selectedLng = NepalGeo.defaultMapCenter.$2;
+    }
+    if (options.fineTune) addressEdited = true;
+    if (initial != null) {
+      landmark = LandmarkValue(text: initial.landmark ?? '', id: initial.landmarkId);
+    }
+    addressController.text = address ?? '';
+    if (!hasValidInitial) unawaited(useCurrentLocation());
+  }
+
+  @override
+  void dispose() {
+    addressController.dispose();
+    super.dispose();
+  }
+
+  /// Called when the map stops moving with its centre at the given point.
+  Future<void> onSettled(double latitude, double longitude) async {
+    if (!mounted) return;
+    setState(() {
+      moving = false;
+      selectedLat = latitude;
+      selectedLng = longitude;
+    });
+    if (!insideArea) return;
+    if (_skipNextGeocode) {
+      _skipNextGeocode = false;
+      return;
+    }
+    if (addressEdited) return;
+    final seq = ++_geocodeSeq;
+    setState(() => geocoding = true);
+    final resolved = await reverseGeocode(latitude, longitude);
+    if (!mounted || seq != _geocodeSeq) return;
+    setState(() {
+      geocoding = false;
+      if (resolved != null && !addressEdited) {
+        address = resolved;
+        addressController.text = resolved;
+      }
+    });
+  }
+
+  void onMoveStarted() {
+    if (!moving && mounted) setState(() => moving = true);
+  }
+
+  /// Flies to a search result; its label becomes the address.
+  Future<void> goTo(double latitude, double longitude, {String? label}) async {
+    if (!NepalGeo.isWithinKathmanduValley(latitude, longitude)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text(_outOfAreaMessage)));
+      }
+      return;
+    }
+    if (label != null && !addressEdited) {
+      _skipNextGeocode = true;
+      setState(() {
+        address = label;
+        addressController.text = label;
+      });
+    }
+    await moveCamera(latitude, longitude);
+  }
+
+  Future<void> useCurrentLocation() async {
+    if (locating) return;
+    setState(() => locating = true);
+    try {
+      final position = await _currentPosition();
+      if (position == null) {
+        if (mounted && hasValidInitial) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not get your location.')),
+          );
+        }
+        return;
+      }
+      await goTo(position.latitude, position.longitude);
+    } finally {
+      if (mounted) setState(() => locating = false);
+    }
+  }
+
+  void confirm() {
+    if (!insideArea) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text(_outOfAreaMessage)));
+      return;
+    }
+    if (options.askLandmark && options.landmarkRequired && landmark.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter the nearest landmark.')),
+      );
+      return;
+    }
+    final initial = initialLocation;
+    if (options.fineTune && initial != null) {
+      Navigator.of(context).pop(
+        initial.copyWith(latitude: selectedLat, longitude: selectedLng),
+      );
+      return;
+    }
+    final typed = addressController.text.trim();
+    final finalAddress = addressEdited && typed.isNotEmpty ? typed : address;
+    Navigator.of(context).pop(
+      PickedLocation(
+        latitude: selectedLat,
+        longitude: selectedLng,
+        name: finalAddress,
+        address: finalAddress,
+        landmark: options.askLandmark
+            ? (landmark.isEmpty ? null : landmark.text.trim())
+            : initial?.landmark,
+        landmarkId: options.askLandmark
+            ? (landmark.isEmpty ? null : landmark.id)
+            : initial?.landmarkId,
+      ),
+    );
+  }
+
+  List<Widget> appBarActions() => [
+    IconButton(
+      tooltip: 'Use my location',
+      onPressed: locating ? null : useCurrentLocation,
+      icon: locating
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(LucideIcons.locateFixed, size: 19),
+    ),
+    TextButton(onPressed: confirm, child: const Text('OK')),
+  ];
+
+  /// Fixed pin drawn over the map centre (its tip marks the spot).
+  Widget centerPin() {
+    return IgnorePointer(
+      child: Center(
+        child: Transform.translate(
+          offset: const Offset(0, -22),
+          child: AnimatedSlide(
+            duration: const Duration(milliseconds: 150),
+            offset: moving ? const Offset(0, -0.25) : Offset.zero,
+            child: const Icon(
+              Icons.location_on,
+              size: 44,
+              color: AppColors.danger,
+              shadows: [Shadow(blurRadius: 6, color: Colors.black38)],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget bottomCard() {
+    return Positioned(
+      left: 12,
+      right: 12,
+      bottom: 16,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            FloatingActionButton.small(
+              heroTag: null,
+              tooltip: 'My location',
+              onPressed: locating ? null : useCurrentLocation,
+              child: locating
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(LucideIcons.locateFixed, size: 18),
+            ),
+            const SizedBox(height: 8),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          LucideIcons.mapPin,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            options.fineTune
+                                ? 'Move the map so the pin sits on the exact spot'
+                                : 'Move the map or tap to place the pin',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        ),
+                        if (!options.fineTune)
+                          IconButton(
+                            tooltip: editingAddress ? 'Done' : 'Edit address',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => setState(() {
+                              editingAddress = !editingAddress;
+                              if (editingAddress) addressController.text = address ?? '';
+                            }),
+                            icon: Icon(
+                              editingAddress ? LucideIcons.check : LucideIcons.pencil,
+                              size: 16,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    if (!insideArea)
+                      const Text(
+                        _outOfAreaMessage,
+                        style: TextStyle(color: AppColors.danger, fontSize: 12.5),
+                      )
+                    else if (editingAddress)
+                      TextField(
+                        controller: addressController,
+                        autofocus: true,
+                        maxLines: 2,
+                        minLines: 1,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          hintText: 'Type the address',
+                          helperText: 'Moving the pin keeps your typed address',
+                        ),
+                        onChanged: (v) {
+                          final text = v.trim();
+                          addressEdited = text.isNotEmpty;
+                          if (text.isNotEmpty) address = text;
+                        },
+                      )
+                    else
+                      Text(
+                        geocoding
+                            ? 'Finding address…'
+                            : address ??
+                                  '${selectedLat.toStringAsFixed(5)}, ${selectedLng.toStringAsFixed(5)}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    if (options.askLandmark) ...[
+                      const SizedBox(height: 10),
+                      LandmarkField(
+                        dense: true,
+                        value: landmark,
+                        latitude: selectedLat,
+                        longitude: selectedLng,
+                        isRequired: options.landmarkRequired,
+                        onChanged: (v) => setState(() => landmark = v),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: insideArea && !moving ? confirm : null,
+                        child: Text(options.fineTune ? 'Use this pin' : 'Confirm location'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Baato
 // ---------------------------------------------------------------------------
 
@@ -219,207 +647,136 @@ class _BaatoStaticPreview extends StatelessWidget {
 }
 
 class _BaatoLocationPickerPage extends StatefulWidget {
-  const _BaatoLocationPickerPage({this.initialLocation});
+  const _BaatoLocationPickerPage({this.initialLocation, required this.options});
 
   final PickedLocation? initialLocation;
+  final _MapPickerOptions options;
 
   @override
   State<_BaatoLocationPickerPage> createState() =>
       _BaatoLocationPickerPageState();
 }
 
-class _BaatoLocationPickerPageState extends State<_BaatoLocationPickerPage> {
+class _BaatoLocationPickerPageState
+    extends _CenterPinPickerState<_BaatoLocationPickerPage> {
   static final _bounds = mlg.LatLngBounds(
     southwest: LatLng(NepalGeo.minLatitude, NepalGeo.minLongitude),
     northeast: LatLng(NepalGeo.maxLatitude, NepalGeo.maxLongitude),
   );
 
   BaatoMapController? _mapController;
-  late BaatoCoordinate _selected;
-  String? _address;
-  bool _locating = false;
+  late final BaatoCoordinate _initialCenter;
+  BaatoCoordinate? _pendingMove;
+
+  @override
+  PickedLocation? get initialLocation => widget.initialLocation;
+
+  @override
+  _MapPickerOptions get options => widget.options;
 
   @override
   void initState() {
     super.initState();
-    final initial = widget.initialLocation;
-    final validInitial = initial != null &&
-        NepalGeo.isWithinKathmanduValley(initial.latitude, initial.longitude);
-    _selected = validInitial
-        ? BaatoCoordinate(latitude: initial.latitude, longitude: initial.longitude)
-        : BaatoCoordinate(
-            latitude: NepalGeo.defaultMapCenter.$1,
-            longitude: NepalGeo.defaultMapCenter.$2,
-          );
-    _address = validInitial ? initial.address ?? initial.name : null;
-    if (!validInitial) {
-      unawaited(_useCurrentLocation());
-    }
+    initPicker();
+    _initialCenter = BaatoCoordinate(latitude: selectedLat, longitude: selectedLng);
   }
 
-  Future<void> _placeMarker() async {
+  @override
+  Future<void> moveCamera(double latitude, double longitude) async {
+    final target = BaatoCoordinate(latitude: latitude, longitude: longitude);
     final controller = _mapController;
-    if (controller == null) return;
-    await controller.markerManager.clearMarkers();
-    await controller.markerManager.addMarker(
-      BaatoSymbolOption(geometry: _selected),
-    );
-  }
-
-  Future<void> _select(BaatoCoordinate location, {String? resolvedAddress}) async {
-    if (!NepalGeo.isWithinKathmanduValley(location.latitude, location.longitude)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text(_outOfAreaMessage)));
-      }
+    if (controller == null) {
+      // GPS answered before the map finished loading — fly there once it has.
+      _pendingMove = target;
       return;
     }
-    setState(() {
-      _selected = location;
-      _address = resolvedAddress;
-    });
-    await _placeMarker();
-    await _mapController?.cameraManager?.moveTo(location, zoom: 16);
-    if (resolvedAddress != null) return;
+    // No "moving" flag here: Baato has no camera-move callback for gesture
+    // pans, and a move to the current centre may never fire idle.
+    await controller.cameraManager?.moveTo(target, zoom: 17);
+  }
+
+  void _onMapCreated(BaatoMapController controller) {
+    _mapController = controller;
+    final pending = _pendingMove;
+    _pendingMove = null;
+    if (pending != null) moveCamera(pending.latitude, pending.longitude);
+  }
+
+  @override
+  Future<String?> reverseGeocode(double latitude, double longitude) async {
     try {
-      final response = await Baato.api.place.reverseGeocode(location);
+      final response = await Baato.api.place.reverseGeocode(
+        BaatoCoordinate(latitude: latitude, longitude: longitude),
+      );
       final data = response.data;
       final place = (data != null && data.isNotEmpty) ? data.first : null;
-      if (place != null && mounted) {
-        setState(() => _address = place.address.isNotEmpty ? place.address : place.name);
-        return;
+      if (place != null) {
+        return place.address.isNotEmpty ? place.address : place.name;
       }
     } catch (_) {
       // Fall through to the device geocoder below.
     }
-    try {
-      final places = await placemarkFromCoordinates(
-        location.latitude,
-        location.longitude,
-      );
-      if (!mounted || places.isEmpty) return;
-      final place = places.first;
-      final parts = [
-        place.name,
-        place.street,
-        place.locality,
-        place.administrativeArea,
-      ].where((part) => part != null && part.trim().isNotEmpty).toSet();
-      if (parts.isNotEmpty) setState(() => _address = parts.join(', '));
-    } catch (_) {
-      // Coordinates remain selectable even when reverse geocoding fails.
-    }
+    return _deviceReverseGeocode(latitude, longitude);
   }
 
-  Future<void> _useCurrentLocation() async {
-    if (_locating) return;
-    setState(() => _locating = true);
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) return;
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return;
-      }
-      final position = await Geolocator.getCurrentPosition();
-      final location = BaatoCoordinate(
-        latitude: position.latitude,
-        longitude: position.longitude,
-      );
-      if (!NepalGeo.isWithinKathmanduValley(location.latitude, location.longitude)) {
-        return;
-      }
-      await _select(location);
-    } catch (_) {
-      // Kathmandu remains the fallback when GPS is unavailable.
-    } finally {
-      if (mounted) setState(() => _locating = false);
-    }
-  }
-
-  void _confirm() {
-    Navigator.of(context).pop(
-      PickedLocation(
-        latitude: _selected.latitude,
-        longitude: _selected.longitude,
-        name: _address,
-        address: _address,
-      ),
-    );
+  void _onCameraIdle() {
+    final target = _mapController?.rawController?.cameraPosition?.target;
+    if (target == null) return;
+    onSettled(target.latitude, target.longitude);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Choose location'),
-        actions: [
-          IconButton(
-            tooltip: 'Use my location',
-            onPressed: _locating ? null : _useCurrentLocation,
-            icon: _locating
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(LucideIcons.locateFixed, size: 19),
-          ),
-          TextButton(onPressed: _confirm, child: const Text('OK')),
-        ],
-      ),
+      appBar: AppBar(title: Text(options.title), actions: appBarActions()),
       body: Stack(
         children: [
           BaatoMap(
-            initialPosition: _selected,
-            initialZoom: 15,
+            initialPosition: _initialCenter,
+            initialZoom: 16,
             cameraTargetBounds: CameraTargetBounds(_bounds),
             myLocationEnabled: true,
-            onMapCreated: (controller) {
-              _mapController = controller;
-              _placeMarker();
-            },
-            onMapClick: (_, coordinate) => _select(
-              BaatoCoordinate(
-                latitude: coordinate.latitude,
-                longitude: coordinate.longitude,
-              ),
-            ),
+            trackCameraPosition: true,
+            onMapCreated: _onMapCreated,
+            onCameraIdle: _onCameraIdle,
+            onMapClick: (_, coordinate) =>
+                moveCamera(coordinate.latitude, coordinate.longitude),
           ),
-          Positioned(
-            top: 12,
-            left: 12,
-            right: 12,
-            child: Material(
-              elevation: 4,
-              borderRadius: BorderRadius.circular(12),
-              child: BaatoPlaceAutoSuggestion(
-                hintText: 'Search in Kathmandu, Nepal',
-                currentCoordinate: _selected,
-                onPlaceSelected: (_) {},
-                onPlaceDetailsRetrieved: (place) {
-                  _select(
-                    place.centroid,
-                    resolvedAddress:
-                        place.address.isNotEmpty ? place.address : place.name,
-                  );
-                },
-                inputDecoration: InputDecoration(
-                  filled: true,
-                  fillColor: Theme.of(context).colorScheme.surface,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
+          centerPin(),
+          if (!options.fineTune)
+            Positioned(
+              top: 12,
+              left: 12,
+              right: 12,
+              child: Material(
+                elevation: 4,
+                borderRadius: BorderRadius.circular(12),
+                child: BaatoPlaceAutoSuggestion(
+                  hintText: 'Search in Kathmandu, Nepal',
+                  currentCoordinate: BaatoCoordinate(
+                    latitude: selectedLat,
+                    longitude: selectedLng,
+                  ),
+                  onPlaceSelected: (_) {},
+                  onPlaceDetailsRetrieved: (place) {
+                    goTo(
+                      place.centroid.latitude,
+                      place.centroid.longitude,
+                      label: place.address.isNotEmpty ? place.address : place.name,
+                    );
+                  },
+                  inputDecoration: InputDecoration(
+                    filled: true,
+                    fillColor: Theme.of(context).colorScheme.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          if (_address != null)
-            _ConfirmCard(address: _address!, onConfirm: _confirm),
+          bottomCard(),
         ],
       ),
     );
@@ -433,6 +790,7 @@ class _BaatoLocationPickerPageState extends State<_BaatoLocationPickerPage> {
 Future<PickedLocation?> _pickWithGalli(
   BuildContext context,
   PickedLocation? initialLocation,
+  _MapPickerOptions options,
 ) async {
   final initial = initialLocation != null &&
           NepalGeo.isWithinKathmanduValley(
@@ -444,6 +802,8 @@ Future<PickedLocation?> _pickWithGalli(
 
   while (true) {
     if (!context.mounted) return null;
+    // Galli's picker already uses a fixed centre pin over a draggable map,
+    // with search and a my-location button.
     final picked = await galli.GalliLocationPicker.pickLocation(
       context,
       initialCoordinates: initial,
@@ -451,11 +811,35 @@ Future<PickedLocation?> _pickWithGalli(
     );
     if (picked == null) return null;
     if (NepalGeo.isWithinKathmanduValley(picked.latitude, picked.longitude)) {
+      if (options.fineTune && initialLocation != null) {
+        return initialLocation.copyWith(
+          latitude: picked.latitude,
+          longitude: picked.longitude,
+        );
+      }
+      var landmark = LandmarkValue(
+        text: initialLocation?.landmark ?? '',
+        id: initialLocation?.landmarkId,
+      );
+      if (options.askLandmark) {
+        if (!context.mounted) return null;
+        final chosen = await showLandmarkDialog(
+          context,
+          initial: landmark,
+          latitude: picked.latitude,
+          longitude: picked.longitude,
+          isRequired: options.landmarkRequired,
+        );
+        if (chosen == null) continue;
+        landmark = chosen;
+      }
       return PickedLocation(
         latitude: picked.latitude,
         longitude: picked.longitude,
         name: picked.name,
         address: picked.address,
+        landmark: landmark.isEmpty ? null : landmark.text.trim(),
+        landmarkId: landmark.isEmpty ? null : landmark.id,
       );
     }
     if (!context.mounted) return null;
@@ -478,6 +862,53 @@ Future<PickedLocation?> _pickWithGalli(
     );
     if (tryAgain != true) return null;
   }
+}
+
+/// Asks for the nearest landmark around a point or place. Null when dismissed.
+Future<LandmarkValue?> showLandmarkDialog(
+  BuildContext context, {
+  LandmarkValue initial = LandmarkValue.empty,
+  String? nodeId,
+  double? latitude,
+  double? longitude,
+  bool isRequired = false,
+}) {
+  var value = initial;
+  return showDialog<LandmarkValue>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: const Text('Nearest landmark'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: LandmarkField(
+              dense: true,
+              value: value,
+              nodeId: nodeId,
+              latitude: latitude,
+              longitude: longitude,
+              isRequired: isRequired,
+              onChanged: (v) => setState(() => value = v),
+            ),
+          ),
+        ),
+        actions: [
+          if (!isRequired)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(LandmarkValue.empty),
+              child: const Text('Skip'),
+            ),
+          FilledButton(
+            onPressed: isRequired && value.isEmpty
+                ? null
+                : () => Navigator.of(context).pop(value),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -516,15 +947,17 @@ class _OsmStaticPreview extends StatelessWidget {
 }
 
 class _OsmLocationPickerPage extends StatefulWidget {
-  const _OsmLocationPickerPage({this.initialLocation});
+  const _OsmLocationPickerPage({this.initialLocation, required this.options});
 
   final PickedLocation? initialLocation;
+  final _MapPickerOptions options;
 
   @override
   State<_OsmLocationPickerPage> createState() => _OsmLocationPickerPageState();
 }
 
-class _OsmLocationPickerPageState extends State<_OsmLocationPickerPage> {
+class _OsmLocationPickerPageState
+    extends _CenterPinPickerState<_OsmLocationPickerPage> {
   static final _bounds = LatLngBounds(
     ll.LatLng(NepalGeo.minLatitude, NepalGeo.minLongitude),
     ll.LatLng(NepalGeo.maxLatitude, NepalGeo.maxLongitude),
@@ -532,92 +965,54 @@ class _OsmLocationPickerPageState extends State<_OsmLocationPickerPage> {
 
   final _mapController = MapController();
   final _searchController = TextEditingController();
-  late ll.LatLng _selected;
-  String? _address;
+  late final ll.LatLng _initialCenter;
   bool _searching = false;
-  bool _locating = false;
   List<PhotonResult> _suggestions = const [];
   Timer? _suggestionDebounce;
+  Timer? _settleDebounce;
+
+  @override
+  PickedLocation? get initialLocation => widget.initialLocation;
+
+  @override
+  _MapPickerOptions get options => widget.options;
 
   @override
   void initState() {
     super.initState();
-    final initial = widget.initialLocation;
-    final validInitial = initial != null &&
-        NepalGeo.isWithinKathmanduValley(initial.latitude, initial.longitude);
-    _selected = validInitial
-        ? ll.LatLng(initial.latitude, initial.longitude)
-        : ll.LatLng(NepalGeo.defaultMapCenter.$1, NepalGeo.defaultMapCenter.$2);
-    _address = validInitial ? initial.address ?? initial.name : null;
-    if (!validInitial) {
-      unawaited(_useCurrentLocation());
-    }
+    initPicker();
+    _initialCenter = ll.LatLng(selectedLat, selectedLng);
   }
 
   @override
   void dispose() {
     _suggestionDebounce?.cancel();
+    _settleDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _select(ll.LatLng location, [String? resolvedAddress]) async {
-    if (!NepalGeo.isWithinKathmanduValley(location.latitude, location.longitude)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text(_outOfAreaMessage)));
-      }
-      return;
-    }
-    setState(() {
-      _selected = location;
-      _address = resolvedAddress;
-    });
-    _mapController.move(location, 16);
-    if (resolvedAddress != null) return;
+  @override
+  Future<void> moveCamera(double latitude, double longitude) async {
     try {
-      final places = await placemarkFromCoordinates(
-        location.latitude,
-        location.longitude,
-      );
-      if (!mounted || places.isEmpty) return;
-      final place = places.first;
-      final parts = [
-        place.name,
-        place.street,
-        place.locality,
-        place.administrativeArea,
-      ].where((part) => part != null && part.trim().isNotEmpty).toSet();
-      if (parts.isNotEmpty) setState(() => _address = parts.join(', '));
+      _mapController.move(ll.LatLng(latitude, longitude), 17);
     } catch (_) {
-      // Coordinates remain selectable even when reverse geocoding fails.
+      // Map not rendered yet — retry on the next frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        try {
+          _mapController.move(ll.LatLng(latitude, longitude), 17);
+        } catch (_) {}
+      });
     }
   }
 
-  Future<void> _useCurrentLocation() async {
-    if (_locating) return;
-    setState(() => _locating = true);
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) return;
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return;
-      }
-      final position = await Geolocator.getCurrentPosition();
-      final location = ll.LatLng(position.latitude, position.longitude);
-      if (!NepalGeo.isWithinKathmanduValley(location.latitude, location.longitude)) {
-        return;
-      }
-      await _select(location);
-    } catch (_) {
-      // Kathmandu remains the fallback when GPS is unavailable.
-    } finally {
-      if (mounted) setState(() => _locating = false);
-    }
+  void _onPositionChanged(MapCamera camera, bool hasGesture) {
+    onMoveStarted();
+    _settleDebounce?.cancel();
+    _settleDebounce = Timer(const Duration(milliseconds: 450), () {
+      onSettled(camera.center.latitude, camera.center.longitude);
+    });
   }
 
   Future<void> _search() async {
@@ -628,7 +1023,7 @@ class _OsmLocationPickerPageState extends State<_OsmLocationPickerPage> {
       final results = await PhotonSearch.search(query);
       if (results.isEmpty) throw const FormatException();
       final first = results.first;
-      await _select(ll.LatLng(first.latitude, first.longitude), first.label);
+      await goTo(first.latitude, first.longitude, label: first.label);
       if (mounted) setState(() => _suggestions = const []);
     } catch (_) {
       if (!mounted) return;
@@ -658,63 +1053,29 @@ class _OsmLocationPickerPageState extends State<_OsmLocationPickerPage> {
     FocusScope.of(context).unfocus();
     _searchController.text = suggestion.label;
     setState(() => _suggestions = const []);
-    await _select(ll.LatLng(suggestion.latitude, suggestion.longitude), suggestion.label);
-  }
-
-  void _confirm() {
-    Navigator.of(context).pop(
-      PickedLocation(
-        latitude: _selected.latitude,
-        longitude: _selected.longitude,
-        name: _address,
-        address: _address,
-      ),
-    );
+    await goTo(suggestion.latitude, suggestion.longitude, label: suggestion.label);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Choose location'),
-        actions: [
-          IconButton(
-            tooltip: 'Use my location',
-            onPressed: _locating ? null : _useCurrentLocation,
-            icon: _locating
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(LucideIcons.locateFixed, size: 19),
-          ),
-          TextButton(onPressed: _confirm, child: const Text('OK')),
-        ],
-      ),
+      appBar: AppBar(title: Text(options.title), actions: appBarActions()),
       body: Stack(
         children: [
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
-              initialCenter: _selected,
-              initialZoom: 15,
+              initialCenter: _initialCenter,
+              initialZoom: 16,
               cameraConstraint: CameraConstraint.containCenter(bounds: _bounds),
-              onTap: (_, point) => _select(point),
+              onTap: (_, point) => moveCamera(point.latitude, point.longitude),
+              onPositionChanged: _onPositionChanged,
             ),
             children: [
               TileLayer(
                 urlTemplate: _osmTileUrl,
                 userAgentPackageName: 'com.godokan.godelivery',
               ),
-              MarkerLayer(markers: [
-                Marker(
-                  point: _selected,
-                  width: 36,
-                  height: 36,
-                  child: Icon(LucideIcons.mapPin, color: AppColors.primary, size: 36),
-                ),
-              ]),
               const RichAttributionWidget(
                 attributions: [
                   TextSourceAttribution('OpenStreetMap contributors'),
@@ -722,132 +1083,79 @@ class _OsmLocationPickerPageState extends State<_OsmLocationPickerPage> {
               ),
             ],
           ),
-          Positioned(
-            top: 12,
-            left: 12,
-            right: 12,
-            child: Material(
-              elevation: 4,
-              borderRadius: BorderRadius.circular(12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: _searchController,
-                    textInputAction: TextInputAction.search,
-                    onChanged: _onSearchChanged,
-                    onSubmitted: (_) => _search(),
-                    decoration: InputDecoration(
-                      hintText: 'Search in Kathmandu, Nepal',
-                      prefixIcon: const Icon(LucideIcons.search, size: 19),
-                      suffixIcon: _searching
-                          ? const Padding(
-                              padding: EdgeInsets.all(14),
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+          centerPin(),
+          if (!options.fineTune)
+            Positioned(
+              top: 12,
+              left: 12,
+              right: 12,
+              child: Material(
+                elevation: 4,
+                borderRadius: BorderRadius.circular(12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: _searchController,
+                      textInputAction: TextInputAction.search,
+                      onChanged: _onSearchChanged,
+                      onSubmitted: (_) => _search(),
+                      decoration: InputDecoration(
+                        hintText: 'Search in Kathmandu, Nepal',
+                        prefixIcon: const Icon(LucideIcons.search, size: 19),
+                        suffixIcon: _searching
+                            ? const Padding(
+                                padding: EdgeInsets.all(14),
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              )
+                            : IconButton(
+                                onPressed: _search,
+                                icon: const Icon(LucideIcons.arrowRight, size: 19),
                               ),
-                            )
-                          : IconButton(
-                              onPressed: _search,
-                              icon: const Icon(LucideIcons.arrowRight, size: 19),
-                            ),
-                      filled: true,
-                      fillColor: Theme.of(context).colorScheme.surface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
+                        filled: true,
+                        fillColor: Theme.of(context).colorScheme.surface,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
                       ),
                     ),
-                  ),
-                  if (_suggestions.isNotEmpty)
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 240),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        padding: EdgeInsets.zero,
-                        itemCount: _suggestions.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
-                        itemBuilder: (context, index) {
-                          final suggestion = _suggestions[index];
-                          return Material(
-                            color: Colors.transparent,
-                            child: ListTile(
-                              dense: true,
-                              leading: const Icon(LucideIcons.mapPin, size: 18),
-                              title: Text(
-                                suggestion.label,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                    if (_suggestions.isNotEmpty)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 240),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
+                          itemCount: _suggestions.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final suggestion = _suggestions[index];
+                            return Material(
+                              color: Colors.transparent,
+                              child: ListTile(
+                                dense: true,
+                                leading: const Icon(LucideIcons.mapPin, size: 18),
+                                title: Text(
+                                  suggestion.label,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onTap: () => _chooseSuggestion(suggestion),
                               ),
-                              onTap: () => _chooseSuggestion(suggestion),
-                            ),
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          if (_address != null)
-            _ConfirmCard(address: _address!, onConfirm: _confirm),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Shared confirm card
-// ---------------------------------------------------------------------------
-
-class _ConfirmCard extends StatelessWidget {
-  const _ConfirmCard({required this.address, required this.onConfirm});
-
-  final String address;
-  final VoidCallback onConfirm;
-
-  @override
-  Widget build(BuildContext context) {
-    return Positioned(
-      left: 16,
-      right: 16,
-      bottom: 20,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    LucideIcons.mapPin,
-                    size: 20,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Delivery location',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(address, maxLines: 2, overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: onConfirm,
-                  child: const Text('Confirm location'),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
+            ),
+          bottomCard(),
+        ],
       ),
     );
   }

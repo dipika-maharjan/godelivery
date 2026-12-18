@@ -3,12 +3,7 @@ import 'rider.dart';
 import 'user.dart';
 
 class AdminRiderProfileSummary {
-  const AdminRiderProfileSummary({
-    required this.isActive,
-    required this.isAvailable,
-    required this.vehicleType,
-    this.vehiclePlateNumber,
-  });
+  const AdminRiderProfileSummary({required this.isActive, required this.isAvailable, required this.vehicleType, this.vehiclePlateNumber});
 
   factory AdminRiderProfileSummary.fromJson(Map<String, dynamic> json) {
     return AdminRiderProfileSummary(
@@ -78,26 +73,18 @@ class AdminUserSummary {
     return AdminUserSummary(
       id: json['id'] as String,
       phoneNumber: json['phoneNumber'] as String,
-      phoneVerifiedAt: json['phoneVerifiedAt'] == null
-          ? null
-          : DateTime.parse(json['phoneVerifiedAt'] as String),
+      phoneVerifiedAt: json['phoneVerifiedAt'] == null ? null : DateTime.parse(json['phoneVerifiedAt'] as String),
       name: json['name'] as String,
       email: json['email'] as String?,
       role: _roleFromJson(json['role'] as String),
       shopName: json['shopName'] as String?,
-      shopLocation: json['shopLocation'] == null
-          ? null
-          : LocationResponse.fromJson(json['shopLocation'] as Map<String, dynamic>),
+      shopLocation: json['shopLocation'] == null ? null : LocationResponse.fromJson(json['shopLocation'] as Map<String, dynamic>),
       createdAt: DateTime.parse(json['createdAt'] as String),
       updatedAt: DateTime.parse(json['updatedAt'] as String),
       sentOrdersCount: (json['sentOrdersCount'] as num).toInt(),
       receivedOrdersCount: (json['receivedOrdersCount'] as num).toInt(),
       riderOrdersCount: (json['riderOrdersCount'] as num).toInt(),
-      riderProfile: json['riderProfile'] == null
-          ? null
-          : AdminRiderProfileSummary.fromJson(
-              json['riderProfile'] as Map<String, dynamic>,
-            ),
+      riderProfile: json['riderProfile'] == null ? null : AdminRiderProfileSummary.fromJson(json['riderProfile'] as Map<String, dynamic>),
     );
   }
 
@@ -155,9 +142,7 @@ class AdminUserDetail extends AdminUserSummary {
       receivedOrdersCount: summary.receivedOrdersCount,
       riderOrdersCount: summary.riderOrdersCount,
       riderProfile: summary.riderProfile,
-      recentSentOrders: (json['recentSentOrders'] as List)
-          .map((e) => AdminUserOrderSummary.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      recentSentOrders: (json['recentSentOrders'] as List).map((e) => AdminUserOrderSummary.fromJson(e as Map<String, dynamic>)).toList(),
       recentReceivedOrders: (json['recentReceivedOrders'] as List)
           .map((e) => AdminUserOrderSummary.fromJson(e as Map<String, dynamic>))
           .toList(),

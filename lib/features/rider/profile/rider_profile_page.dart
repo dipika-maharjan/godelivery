@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/floating_nav.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -10,7 +11,15 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/theme_provider.dart';
 import '../../../widgets/app_text_field.dart';
 import '../../../widgets/sheet_header.dart';
+import '../../../data/rider_self_repository.dart';
+import '../../../data/kyc_repository.dart';
+import '../../../models/kyc.dart';
+import '../../kyc/kyc_page.dart';
 import '../../account/privacy_account_page.dart';
+import '../landmarks/add_landmark_page.dart';
+import '../landmarks/my_landmarks_page.dart';
+import '../live/shift_live_location_tile.dart';
+import '../slips/my_slip_page.dart';
 
 class RiderProfilePage extends ConsumerStatefulWidget {
   const RiderProfilePage({super.key});
@@ -33,6 +42,7 @@ class _RiderProfilePageState extends ConsumerState<RiderProfilePage> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
+    ref.invalidate(riderSelfProvider);
     try {
       final rider = await ref.read(ridersRepositoryProvider).getMe();
       BankAccount? bankAccount;
@@ -129,7 +139,7 @@ class _RiderProfilePageState extends ConsumerState<RiderProfilePage> {
       builder: (context) => AlertDialog(
         title: const Text('Log out?'),
         content: const Text(
-          "You'll need to verify your phone number again to sign back in.",
+          "You'll need to sign in again on this device.",
         ),
         actions: [
           TextButton(
@@ -165,7 +175,7 @@ class _RiderProfilePageState extends ConsumerState<RiderProfilePage> {
               onRefresh: _load,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                padding: EdgeInsets.fromLTRB(20, 16, 20, floatingNavClearance(context)),
                 children: [
                   Text(
                     user?.name ?? 'Profile',
@@ -203,6 +213,44 @@ class _RiderProfilePageState extends ConsumerState<RiderProfilePage> {
                     OutlinedButton(
                       onPressed: _acting ? null : _editVehicle,
                       child: const Text('Edit vehicle info'),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  const ShiftLiveLocationTile(),
+                  const SizedBox(height: 10),
+                  _ActionTile(
+                    icon: LucideIcons.badgeCheck,
+                    label: [
+                      'Verification (KYC)',
+                      if (ref.watch(myKycProvider).valueOrNull?.status case final st?) kycStatusLabel(st),
+                    ].join(' · '),
+                    onTap: () => openKycPage(context),
+                  ),
+                  const SizedBox(height: 10),
+                  _ActionTile(
+                    icon: LucideIcons.clipboardList,
+                    label: 'My slip',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const MySlipPage()),
+                    ),
+                  ),
+                  if (ref.watch(riderSelfProvider).valueOrNull?.canAddLandmarks ??
+                      false) ...[
+                    const SizedBox(height: 10),
+                    _ActionTile(
+                      icon: LucideIcons.mapPinPlus,
+                      label: 'Add landmark',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const AddLandmarkPage()),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _ActionTile(
+                      icon: LucideIcons.landmark,
+                      label: 'My landmark suggestions',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const MyLandmarksPage()),
+                      ),
                     ),
                   ],
                   const SizedBox(height: 24),

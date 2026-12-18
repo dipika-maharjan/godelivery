@@ -45,6 +45,8 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         longitude: shopLocation.longitude,
         address: shopLocation.addressLine,
         placeNodeId: shopLocation.placeNodeId,
+        landmark: shopLocation.landmark,
+        landmarkId: shopLocation.landmarkId,
       );
       _city = shopLocation.city ?? NepalGeo.defaultCity;
       _province = shopLocation.state ?? NepalGeo.defaultProvince;
@@ -97,6 +99,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                     latitude: location.latitude,
                     longitude: location.longitude,
                     landmark: location.landmark,
+                    landmarkId: location.landmarkId,
                     placeNodeId: location.placeNodeId,
                   ),
           );

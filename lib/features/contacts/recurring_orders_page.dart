@@ -11,6 +11,7 @@ import '../../models/order.dart';
 import 'contact_utils.dart';
 import 'filtered_orders_page.dart';
 import 'recurring_schedule_sheet.dart';
+import '../../core/utils/date_format.dart';
 
 /// One schedule: summary plus pause/resume, send now, edit, delete.
 class RecurringOrderCard extends ConsumerWidget {
@@ -58,7 +59,7 @@ class RecurringOrderCard extends ConsumerWidget {
           Text(r.scheduleText, style: TextStyle(color: context.colors.textMuted, fontSize: 13)),
           const SizedBox(height: 4),
           Text(
-            '${r.isActive && r.nextRunAt != null ? 'Next: ${runDate.format(r.nextRunAt!)}' : 'No upcoming run'} · ${r.runCount} created',
+            '${r.isActive && r.nextRunAt != null ? 'Next: ${formatDateTime(r.nextRunAt)}' : 'No upcoming run'} · ${r.runCount} created',
             style: const TextStyle(fontSize: 13),
           ),
           if (r.lastError != null)

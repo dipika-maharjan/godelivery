@@ -13,15 +13,11 @@ class AdminWarehousesPage extends ConsumerWidget {
   const AdminWarehousesPage({super.key});
 
   Future<void> _add(BuildContext context) {
-    return Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const WarehouseFormPage()),
-    );
+    return Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WarehouseFormPage()));
   }
 
   Future<void> _edit(BuildContext context, Warehouse warehouse) {
-    return Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => WarehouseFormPage(existing: warehouse)),
-    );
+    return Navigator.of(context).push(MaterialPageRoute(builder: (_) => WarehouseFormPage(existing: warehouse)));
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref, Warehouse warehouse) async {
@@ -29,14 +25,9 @@ class AdminWarehousesPage extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete warehouse?'),
-        content: Text(
-          'In-flight orders routed through "${warehouse.name}" keep their history; this only stops new routing through it.',
-        ),
+        content: Text('In-flight orders routed through "${warehouse.name}" keep their history; this only stops new routing through it.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Delete', style: TextStyle(color: AppColors.danger)),
@@ -61,19 +52,11 @@ class AdminWarehousesPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Warehouses'),
-        actions: [
-          IconButton(
-            tooltip: 'Add warehouse',
-            onPressed: () => _add(context),
-            icon: const Icon(LucideIcons.plus),
-          ),
-        ],
+        actions: [IconButton(tooltip: 'Add warehouse', onPressed: () => _add(context), icon: const Icon(LucideIcons.plus))],
       ),
       body: warehouses.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Text(error is ApiException ? error.message : 'Something went wrong.'),
-        ),
+        error: (error, _) => Center(child: Text(error is ApiException ? error.message : 'Something went wrong.')),
         data: (items) {
           if (items.isEmpty) {
             return Center(
@@ -106,13 +89,7 @@ class AdminWarehousesPage extends ConsumerWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        LucideIcons.warehouse,
-                        size: 18,
-                        color: warehouse.isActive
-                            ? context.colors.text
-                            : context.colors.textMuted,
-                      ),
+                      Icon(LucideIcons.warehouse, size: 18, color: warehouse.isActive ? context.colors.text : context.colors.textMuted),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
@@ -121,28 +98,15 @@ class AdminWarehousesPage extends ConsumerWidget {
                             Row(
                               children: [
                                 Expanded(
-                                  child: Text(
-                                    warehouse.name,
-                                    style: const TextStyle(fontWeight: FontWeight.w700),
-                                  ),
+                                  child: Text(warehouse.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                                 ),
                                 if (!warehouse.isActive)
                                   Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: context.colors.cardAlt,
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(color: context.colors.cardAlt, borderRadius: BorderRadius.circular(20)),
                                     child: Text(
                                       'Inactive',
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: context.colors.textMuted,
-                                      ),
+                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: context.colors.textMuted),
                                     ),
                                   ),
                               ],
@@ -152,10 +116,7 @@ class AdminWarehousesPage extends ConsumerWidget {
                               warehouse.location.addressLine,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: context.colors.textMuted,
-                              ),
+                              style: TextStyle(fontSize: 12.5, color: context.colors.textMuted),
                             ),
                           ],
                         ),

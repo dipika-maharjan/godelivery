@@ -21,6 +21,8 @@ class AppTextField extends StatelessWidget {
     this.maxLength,
     this.helperText,
     this.autofocus = false,
+    this.obscureText = false,
+    this.autofillHints,
   });
 
   final TextEditingController? controller;
@@ -38,6 +40,8 @@ class AppTextField extends StatelessWidget {
   final int? maxLength;
   final String? helperText;
   final bool autofocus;
+  final bool obscureText;
+  final Iterable<String>? autofillHints;
 
   @override
   Widget build(BuildContext context) {
@@ -61,6 +65,10 @@ class AppTextField extends StatelessWidget {
           readOnly: readOnly,
           onTap: onTap,
           autofocus: autofocus,
+          obscureText: obscureText,
+          enableSuggestions: !obscureText,
+          autocorrect: !obscureText,
+          autofillHints: autofillHints,
           textCapitalization: textCapitalization,
           inputFormatters: inputFormatters,
           maxLength: maxLength,

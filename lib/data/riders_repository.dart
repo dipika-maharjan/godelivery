@@ -221,4 +221,31 @@ class RidersRepository {
       throw ApiException.fromDioException(e);
     }
   }
+
+  /// Admin list with any `/riders` filter/sort params.
+  Future<Paginated<Rider>> query(Map<String, dynamic> params) async {
+    try {
+      final response = await _dio.get('/riders', queryParameters: params);
+      return Paginated.fromJson(response.data as Map<String, dynamic>, Rider.fromJson);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  /// Admin-only fields: landmark and payment-QR permissions, private notes.
+  Future<Rider> updateAdminFields(String id, {bool? canAddLandmarks, bool? canShowPaymentQr, String? adminNotes}) async {
+    try {
+      final response = await _dio.patch(
+        '/riders/$id',
+        data: {
+          if (canAddLandmarks != null) 'canAddLandmarks': canAddLandmarks,
+          if (canShowPaymentQr != null) 'canShowPaymentQr': canShowPaymentQr,
+          if (adminNotes != null) 'adminNotes': adminNotes,
+        },
+      );
+      return Rider.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
 }

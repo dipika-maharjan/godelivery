@@ -41,6 +41,8 @@ PaymentStatusDisplay paymentStatusDisplayFor(PaymentStatus status) {
       return const PaymentStatusDisplay('Paid', AppColors.success);
     case PaymentStatus.failed:
       return const PaymentStatusDisplay('Payment failed', AppColors.danger);
+    case PaymentStatus.proofSubmitted:
+      return const PaymentStatusDisplay('Proof under review', Colors.blue);
     case PaymentStatus.pending:
       return const PaymentStatusDisplay('Payment pending', Colors.orange);
   }

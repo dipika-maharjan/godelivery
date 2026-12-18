@@ -39,5 +39,11 @@ end
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
+    # Some pods (flutter_secure_storage, flutter_local_notifications, ...)
+    # still declare iOS 9-13 targets, which current Xcode rejects outright.
+    # Align every pod with the app's minimum (platform :ios above).
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+    end
   end
 end

@@ -10,6 +10,7 @@ import '../../models/saved_location.dart';
 import '../../providers/saved_locations_provider.dart';
 import '../../widgets/app_text_field.dart';
 import '../../widgets/city_province_fields.dart';
+import '../../widgets/landmark_field.dart';
 import '../../widgets/location_picker.dart';
 import '../../widgets/primary_button.dart';
 
@@ -28,8 +29,9 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
   late final _labelController = TextEditingController(
     text: widget.existing?.label,
   );
-  late final _landmarkController = TextEditingController(
-    text: widget.existing?.landmark,
+  late LandmarkValue _landmark = LandmarkValue(
+    text: widget.existing?.landmark ?? '',
+    id: widget.existing?.landmarkId,
   );
 
   PickedLocation? _pickedLocation;
@@ -50,6 +52,8 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
         longitude: existing.longitude,
         address: existing.addressLine,
         placeNodeId: existing.placeNodeId,
+        landmark: existing.landmark,
+        landmarkId: existing.landmarkId,
       );
       _city = existing.city ?? NepalGeo.defaultCity;
       _province = existing.state ?? NepalGeo.defaultProvince;
@@ -60,7 +64,6 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
   @override
   void dispose() {
     _labelController.dispose();
-    _landmarkController.dispose();
     super.dispose();
   }
 
@@ -74,7 +77,9 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
     if (picked != null) {
       setState(() {
         _pickedLocation = picked;
-        if (picked.landmark != null) _landmarkController.text = picked.landmark!;
+        if (picked.landmark != null) {
+          _landmark = LandmarkValue(text: picked.landmark!, id: picked.landmarkId);
+        }
       });
     }
   }
@@ -84,7 +89,8 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
     setState(() => _submitting = true);
     final location = _pickedLocation!;
     final label = _labelController.text.trim();
-    final landmark = _landmarkController.text.trim();
+    final landmark = _landmark.text.trim();
+    final landmarkId = landmark.isEmpty ? null : _landmark.id;
     try {
       final repo = ref.read(locationsRepositoryProvider);
       if (_isEditing) {
@@ -93,6 +99,7 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
           label: label.isEmpty ? null : label,
           addressLine: location.address ?? location.name ?? 'Pickup location',
           landmark: landmark.isEmpty ? null : landmark,
+          landmarkId: landmarkId,
           city: _city,
           state: _province,
           country: 'Nepal',
@@ -106,6 +113,7 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
           label: label.isEmpty ? null : label,
           addressLine: location.address ?? location.name ?? 'Pickup location',
           landmark: landmark.isEmpty ? null : landmark,
+          landmarkId: landmarkId,
           city: _city,
           state: _province,
           country: 'Nepal',
@@ -196,11 +204,12 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
               ),
             ),
             const SizedBox(height: 16),
-            AppTextField(
-              controller: _landmarkController,
-              label: 'Landmark (optional)',
-              hint: 'e.g. Near City Hospital',
-              textCapitalization: TextCapitalization.sentences,
+            LandmarkField(
+              value: _landmark,
+              nodeId: _pickedLocation?.placeNodeId,
+              latitude: _pickedLocation?.latitude,
+              longitude: _pickedLocation?.longitude,
+              onChanged: (v) => setState(() => _landmark = v),
             ),
             const SizedBox(height: 16),
             CityProvinceFields(

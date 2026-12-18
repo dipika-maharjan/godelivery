@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/floating_nav.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/network/api_exception.dart';
@@ -10,6 +10,7 @@ import '../../../data/riders_repository.dart';
 import '../../../models/payout.dart';
 import '../../../models/rider.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../core/utils/date_format.dart';
 
 final _myUnpaidDeliveriesProvider =
     FutureProvider.autoDispose<RiderUnpaidDeliveries?>((ref) {
@@ -40,7 +41,7 @@ class RiderEarningsPage extends ConsumerWidget {
         },
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+          padding: EdgeInsets.fromLTRB(20, 16, 20, floatingNavClearance(context)),
           children: [
             const Text(
               'Earnings',
@@ -152,7 +153,7 @@ class _PayoutRow extends StatelessWidget {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 Text(
-                  '${payout.orders.length} order(s) · ${DateFormat('MMM d, y').format(payout.createdAt)}',
+                  '${payout.orders.length} order(s) · ${formatDateTime(payout.createdAt)}',
                   style: TextStyle(fontSize: 11.5, color: context.colors.textMuted),
                 ),
               ],

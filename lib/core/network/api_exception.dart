@@ -6,12 +6,14 @@ const _rateLimitMessage =
 
 /// A user-presentable wrapper around a failed API call.
 class ApiException implements Exception {
-  ApiException(this.message, {this.statusCode});
+  ApiException(this.message, {this.statusCode, this.code});
 
   factory ApiException.fromDioException(DioException error) {
     final data = error.response?.data;
     String? message;
+    String? code;
     if (data is Map) {
+      if (data['code'] is String) code = data['code'] as String;
       final rawMessage = data['message'];
       if (rawMessage is String) {
         message = rawMessage;
@@ -34,11 +36,14 @@ class ApiException implements Exception {
         "Couldn't reach the server. Check your connection and try again.",
       _ => error.message ?? 'Something went wrong. Please try again.',
     };
-    return ApiException(message, statusCode: error.response?.statusCode);
+    return ApiException(message, statusCode: error.response?.statusCode, code: code);
   }
 
   final String message;
   final int? statusCode;
+
+  /// Machine-readable error code from the body, e.g. `KYC_REQUIRED`.
+  final String? code;
 
   @override
   String toString() => message;

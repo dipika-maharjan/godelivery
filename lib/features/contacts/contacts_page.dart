@@ -13,6 +13,7 @@ import 'contact_detail_page.dart';
 import 'contact_form_page.dart';
 import 'contact_utils.dart';
 import 'filtered_orders_page.dart';
+import '../../core/utils/date_format.dart';
 
 /// Opens the new-shipment sheet with the receiver prefilled.
 Future<void> sendToContact(BuildContext context, Contact contact) {
@@ -344,7 +345,7 @@ class _PeopleTabState extends ConsumerState<_PeopleTab> with AutomaticKeepAliveC
                 contentPadding: EdgeInsets.zero,
                 title: Text(p.name),
                 subtitle: Text(
-                  '${p.phoneNumber} · ${p.orderCount} order${p.orderCount == 1 ? '' : 's'} · last ${shortDate.format(p.lastOrderAt)}',
+                  '${p.phoneNumber} · ${p.orderCount} order${p.orderCount == 1 ? '' : 's'} · last ${formatDateTime(p.lastOrderAt)}',
                   style: TextStyle(color: context.colors.textMuted),
                 ),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(

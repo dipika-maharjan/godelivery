@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<dict/>
+<dict>
+	<!-- Push Notifications capability. Without this key iOS never issues an
+	     APNs token, so FCM can't produce a push token either. Xcode rewrites
+	     "development" to "production" automatically when archiving for
+	     App Store / TestFlight distribution. -->
+	<key>aps-environment</key>
+	<string>development</string>
+	<!-- Universal Links: godelivery.com.np pages open in the app (verified by
+	     /.well-known/apple-app-site-association on the site). -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:godelivery.com.np</string>
+		<string>applinks:www.godelivery.com.np</string>
+	</array>
+</dict>
 </plist>

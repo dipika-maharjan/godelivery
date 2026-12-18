@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/floating_nav.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -9,6 +10,7 @@ import '../../../models/order.dart';
 import '../../../providers/rider_jobs_provider.dart';
 import '../../../widgets/rider_availability_card.dart';
 import '../../../widgets/active_consignment_card.dart';
+import '../widgets/cash_to_collect.dart';
 
 class AvailableJobsPage extends ConsumerWidget {
   const AvailableJobsPage({super.key});
@@ -154,7 +156,7 @@ class AvailableJobsPage extends ConsumerWidget {
                   }
                   return ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, floatingNavClearance(context)),
                     itemCount: list.length + (activeOrder == null ? 0 : 1),
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
@@ -236,6 +238,11 @@ class _JobTile extends StatelessWidget {
           Text(
             '${order.trackingNumber} · ${order.totalWeightKg} kg · ${order.distanceKm.toStringAsFixed(1)} km',
             style: TextStyle(fontSize: 12, color: context.colors.textMuted),
+          ),
+          const SizedBox(height: 8),
+          CashToCollectStrip(
+            order: order,
+            leg: leg == RiderJobLeg.pickup ? OrderLeg.pickup : OrderLeg.delivery,
           ),
           const SizedBox(height: 10),
           SizedBox(

@@ -1,12 +1,8 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/network/api_exception.dart';
@@ -14,7 +10,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/payment_display.dart';
 import '../../../core/utils/status_display.dart';
 import '../../../data/order_repository.dart';
-import '../../../models/location.dart';
 import '../../../models/order.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/live_location_sharing_provider.dart';
@@ -22,14 +17,16 @@ import '../../../providers/orders_provider.dart';
 import '../../../providers/rider_jobs_provider.dart';
 import '../../../widgets/order_status_chip.dart';
 import '../../../widgets/package_flags_row.dart';
+import '../../../widgets/signature_pad.dart';
 import '../../account/report_problem_sheet.dart';
+import '../../../data/rider_self_repository.dart';
+import '../../orders/payment_proofs.dart';
+import '../../payments/payment_qr_sheet.dart';
+import '../order_leg.dart';
+import '../widgets/cash_to_collect.dart';
+import '../../../core/utils/date_format.dart';
 
-const _pickupShareStatuses = {
-  OrderStatus.pending,
-  OrderStatus.confirmed,
-  OrderStatus.pickedUp,
-  OrderStatus.inTransit,
-};
+const _pickupShareStatuses = pickupActiveStatuses;
 
 const _terminalStatuses = {
   OrderStatus.delivered,
@@ -99,7 +96,7 @@ class _RiderOrderDetailBody extends ConsumerStatefulWidget {
 class _RiderOrderDetailBodyState extends ConsumerState<_RiderOrderDetailBody> {
   bool _acting = false;
 
-  Future<void> _openNavigation(LocationResponse destination) async {
+  Future<void> _openNavigation(NavTarget destination) async {
     final uri = Uri.https(
       'www.google.com',
       '/maps/dir/',
@@ -219,12 +216,40 @@ class _RiderOrderDetailBodyState extends ConsumerState<_RiderOrderDetailBody> {
   Future<void> _captureReceiverSignature() async {
     final signature = await showDialog<String>(
       context: context,
-      builder: (_) => const _SignatureCaptureDialog(),
+      builder: (_) => const SignatureCaptureDialog(),
     );
     if (signature == null) return;
     await _run(
       (repo) => repo.verifyDeliveryReceiver(widget.order.id, signature),
       'Receiver signature captured.',
+    );
+  }
+
+  Future<void> _confirmCollectCharge(StopCash cash) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delivery charge collected?'),
+        content: Text(
+          'Confirm you received ${cash.currency} ${formatMoney(cash.collectCharge)} '
+          'in cash for the delivery charge.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Collected'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _run(
+      (repo) => repo.collectPayment(widget.order.id),
+      'Delivery charge recorded as collected.',
     );
   }
 
@@ -275,7 +300,9 @@ class _RiderOrderDetailBodyState extends ConsumerState<_RiderOrderDetailBody> {
     }
   }
 
-  _NextAction? _nextAction(Order order, bool isPickupLeg, bool isDeliveryLeg) {
+  _NextAction? _nextAction(Order order, OrderLeg? leg) {
+    final isPickupLeg = leg == OrderLeg.pickup;
+    final isDeliveryLeg = leg == OrderLeg.delivery;
     if (isDeliveryLeg &&
         (order.status == OrderStatus.atWarehouse ||
             order.status == OrderStatus.outForDelivery)) {
@@ -326,10 +353,29 @@ class _RiderOrderDetailBodyState extends ConsumerState<_RiderOrderDetailBody> {
   Widget build(BuildContext context) {
     final order = widget.order;
     final myUserId = ref.watch(authControllerProvider).user?.id;
-    final isPickupLeg = order.pickupRider?.id == myUserId;
-    final isDeliveryLeg = order.deliveryRider?.id == myUserId;
+    // Status-aware: a rider holding both legs acts on the pickup leg until
+    // the parcel reaches the warehouse, then on the delivery leg.
+    final leg = activeRiderLeg(order, myUserId);
+    final isPickupLeg = leg == OrderLeg.pickup;
+    final isDeliveryLeg = leg == OrderLeg.delivery;
+    final legApproved = isPickupLeg
+        ? order.pickupRiderClaimRequestedAt == null
+        : order.deliveryRiderClaimRequestedAt == null;
     final isTerminal = _terminalStatuses.contains(order.status);
-    final nextAction = _nextAction(order, isPickupLeg, isDeliveryLeg);
+    final nextAction = _nextAction(order, leg);
+    final navTarget = leg == null ? null : navTargetFor(order, leg);
+    final cash = leg == null ? null : StopCash.of(order, leg);
+    final canCollectCharge =
+        cash != null &&
+        legApproved &&
+        cash.collectCharge > 0 &&
+        (isPickupLeg
+            ? (order.status == OrderStatus.pending ||
+                  order.status == OrderStatus.confirmed)
+            : order.status == OrderStatus.outForDelivery);
+    final proofKinds = legApproved && !isTerminal
+        ? riderProofKinds(order, leg)
+        : const <PaymentProofKind>[];
     final canGiveUpPickup =
         isPickupLeg &&
         (order.status == OrderStatus.pending ||
@@ -377,12 +423,38 @@ class _RiderOrderDetailBodyState extends ConsumerState<_RiderOrderDetailBody> {
         ),
         const SizedBox(height: 10),
         _PaymentSummary(order: order),
+        if (leg != null) ...[
+          const SizedBox(height: 14),
+          CashToCollectCard(order: order, leg: leg),
+        ],
+        if (!isTerminal &&
+            riderPaymentQrKinds(order, leg).isNotEmpty &&
+            (ref.watch(riderSelfProvider).valueOrNull?.canShowPaymentQr ?? false)) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () => showPaymentQr(
+              context,
+              orderId: order.id,
+              kinds: riderPaymentQrKinds(order, leg),
+            ),
+            icon: const Icon(LucideIcons.qrCode, size: 16),
+            label: const Text('Show payment QR'),
+          ),
+        ],
         const SizedBox(height: 20),
         _AddressCard(
           icon: LucideIcons.store,
           label: 'Pickup',
           address: order.pickupLocation.addressLine,
         ),
+        if (order.pickupContactName != null || order.pickupContactPhone != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(
+              'Pickup contact: ${[order.pickupContactName, order.pickupContactPhone].whereType<String>().join(' · ')}',
+              style: TextStyle(fontSize: 12, color: context.colors.textMuted),
+            ),
+          ),
         if (order.pickupLocation.landmark != null)
           Padding(
             padding: const EdgeInsets.only(top: 4, left: 4),
@@ -391,24 +463,36 @@ class _RiderOrderDetailBodyState extends ConsumerState<_RiderOrderDetailBody> {
               style: TextStyle(fontSize: 12, color: context.colors.textMuted),
             ),
           ),
+        if (order.warehouse != null) ...[
+          const SizedBox(height: 10),
+          _AddressCard(
+            icon: LucideIcons.warehouse,
+            label: 'Warehouse',
+            address: '${order.warehouse!.name} · ${order.warehouse!.addressLine}',
+          ),
+        ],
         const SizedBox(height: 10),
         _AddressCard(
           icon: LucideIcons.mapPin,
           label: 'Delivery to ${order.receiverName}',
           address: order.deliveryLocation.addressLine,
         ),
-        if (isPickupLeg || isDeliveryLeg) ...[
+        if (order.deliveryLocation.landmark != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(
+              'Landmark: ${order.deliveryLocation.landmark}',
+              style: TextStyle(fontSize: 12, color: context.colors.textMuted),
+            ),
+          ),
+        if (navTarget != null && !isTerminal) ...[
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: () => _openNavigation(
-                isPickupLeg
-                    ? order.pickupLocation
-                    : order.deliveryLocation,
-              ),
+              onPressed: () => _openNavigation(navTarget),
               icon: const Icon(LucideIcons.navigation),
-              label: const Text('Navigate'),
+              label: Text('Navigate to ${navTarget.label}'),
             ),
           ),
         ],
@@ -506,7 +590,16 @@ class _RiderOrderDetailBodyState extends ConsumerState<_RiderOrderDetailBody> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            if (isDeliveryLeg && order.codAmount != null && !isTerminal)
+            if (canCollectCharge)
+              _ActionButton(
+                label: 'Delivery charge collected',
+                enabled: !_acting,
+                onPressed: () => _confirmCollectCharge(cash),
+              ),
+            if (isDeliveryLeg &&
+                order.codAmount != null &&
+                order.codCollectedAt == null &&
+                !isTerminal)
               _ActionButton(
                 label: 'Collect COD amount',
                 enabled: !_acting,
@@ -548,6 +641,22 @@ class _RiderOrderDetailBodyState extends ConsumerState<_RiderOrderDetailBody> {
               ),
           ],
         ),
+        if (proofKinds.isNotEmpty || order.paymentProofs.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          PaymentProofsSection(
+            order: order,
+            allowedKinds: proofKinds,
+            asRider: true,
+          ),
+        ],
+        if (order.remarks != null && order.remarks!.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _AddressCard(
+            icon: LucideIcons.messageSquare,
+            label: 'Remarks',
+            address: order.remarks!,
+          ),
+        ],
         const SizedBox(height: 24),
         Text('Timeline', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 12),
@@ -691,169 +800,6 @@ class _SwipeActionButtonState extends State<_SwipeActionButton> {
   }
 }
 
-class _SignatureCaptureDialog extends StatefulWidget {
-  const _SignatureCaptureDialog();
-
-  @override
-  State<_SignatureCaptureDialog> createState() =>
-      _SignatureCaptureDialogState();
-}
-
-class _SignatureCaptureDialogState extends State<_SignatureCaptureDialog> {
-  final _boundaryKey = GlobalKey();
-  final List<List<Offset>> _strokes = [];
-  String? _error;
-
-  Future<void> _save() async {
-    if (_strokes.isEmpty) {
-      setState(() => _error = 'Ask the receiver to sign before continuing.');
-      return;
-    }
-
-    try {
-      final boundary =
-          _boundaryKey.currentContext!.findRenderObject()
-              as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: 2);
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      image.dispose();
-      if (byteData == null) throw StateError('Could not encode the signature.');
-
-      final signature =
-          'data:image/png;base64,${base64Encode(byteData.buffer.asUint8List())}';
-      if (signature.length > 1900000) {
-        throw StateError('Signature image is too large. Please sign again.');
-      }
-      if (mounted) Navigator.of(context).pop(signature);
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final dialogWidth = size.width - 32;
-    final dialogHeight = size.height - 48;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 720, maxHeight: dialogHeight),
-        child: SizedBox(
-          width: dialogWidth > 720 ? 720 : dialogWidth,
-          height: dialogHeight,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Receiver confirmation',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Ask the receiver to sign below to confirm receipt.',
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: RepaintBoundary(
-                    key: _boundaryKey,
-                    child: Container(
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        border: Border.all(color: Colors.black26),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onPanStart: (details) => setState(() {
-                          _error = null;
-                          _strokes.add([details.localPosition]);
-                        }),
-                        onPanUpdate: (details) => setState(
-                          () => _strokes.last.add(details.localPosition),
-                        ),
-                        child: CustomPaint(
-                          painter: _SignaturePainter(_strokes),
-                          child: const SizedBox.expand(),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => setState(() {
-                        _strokes.clear();
-                        _error = null;
-                      }),
-                      child: const Text('Clear'),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Cancel'),
-                    ),
-                    FilledButton(
-                      onPressed: _save,
-                      child: const Text('Confirm receipt'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SignaturePainter extends CustomPainter {
-  const _SignaturePainter(this.strokes);
-
-  final List<List<Offset>> strokes;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.black
-      ..strokeWidth = 2.5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..style = PaintingStyle.stroke;
-
-    for (final stroke in strokes) {
-      if (stroke.isEmpty) continue;
-      if (stroke.length == 1) {
-        canvas.drawPoints(ui.PointMode.points, stroke, paint);
-        continue;
-      }
-      final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);
-      for (final point in stroke.skip(1)) {
-        path.lineTo(point.dx, point.dy);
-      }
-      canvas.drawPath(path, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SignaturePainter oldDelegate) => true;
-}
-
 class _ActionButton extends StatelessWidget {
   const _ActionButton({
     required this.label,
@@ -895,13 +841,12 @@ class _PaymentSummary extends StatelessWidget {
         _PaymentPill(icon: method.icon, label: method.label),
         _PaymentPill(
           icon: LucideIcons.userRound,
-          label: orderPayerLabel(order.payer),
+          label: order.payer == OrderPayer.sender ? 'Sender pays' : 'Receiver pays',
         ),
-        if (order.codAmount != null)
-          _PaymentPill(
-            icon: LucideIcons.banknote,
-            label: 'Collect ${order.codAmount} ${order.currency}',
-          ),
+        _PaymentPill(
+          icon: LucideIcons.circle,
+          label: paymentStatusDisplayFor(order.paymentStatus).label,
+        ),
       ],
     );
   }
@@ -1053,7 +998,7 @@ class _TimelineTile extends StatelessWidget {
                   ],
                   const SizedBox(height: 3),
                   Text(
-                    DateFormat('MMM d, h:mm a').format(event.createdAt),
+                    formatDateTime(event.createdAt),
                     style: TextStyle(
                       fontSize: 11.5,
                       color: context.colors.textMuted,

@@ -1,20 +1,27 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/floating_nav.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../providers/auth_provider.dart';
+import '../../account/password_page.dart';
 import '../../../providers/theme_provider.dart';
 import '../api_keys/api_keys_page.dart';
+import '../api_keys/partner_tokens.dart';
+import '../payment_qrs/admin_payment_qrs_page.dart';
 import '../messages/admin_messages_page.dart';
 import '../access/admin_access_page.dart';
 import '../locations/admin_locations_page.dart';
 import '../../../data/admin_access_repository.dart';
 import '../pricing/admin_pricing_rules_page.dart';
 import '../users/admin_users_page.dart';
+import '../kyc/admin_kyc_page.dart';
 import '../contacts/admin_contacts_page.dart';
 import '../warehouses/admin_warehouses_page.dart';
 import '../reports/admin_reports_page.dart';
+import '../feedback/admin_feedback_page.dart';
+import '../slips/admin_assignment_slips_page.dart';
 
 class AdminMorePage extends ConsumerWidget {
   const AdminMorePage({super.key});
@@ -24,14 +31,9 @@ class AdminMorePage extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Log out?'),
-        content: const Text(
-          "You'll need to verify your phone number again to sign back in.",
-        ),
+        content: const Text("You'll need to sign in again on this device."),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Log out', style: TextStyle(color: AppColors.danger)),
@@ -64,36 +66,23 @@ class AdminMorePage extends ConsumerWidget {
     return SafeArea(
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        padding: EdgeInsets.fromLTRB(20, 16, 20, floatingNavClearance(context)),
         children: [
-          const Text(
-            'More',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-          ),
+          const Text('More', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
           const SizedBox(height: 20),
           Container(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: context.colors.card,
-              borderRadius: BorderRadius.circular(16),
-            ),
+            decoration: BoxDecoration(color: context.colors.card, borderRadius: BorderRadius.circular(16)),
             child: Row(
               children: [
                 Container(
                   width: 44,
                   height: 44,
-                  decoration: const BoxDecoration(
-                    color: AppColors.primary,
-                    shape: BoxShape.circle,
-                  ),
+                  decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
                   alignment: Alignment.center,
                   child: Text(
                     (user?.name.isNotEmpty ?? false) ? user!.name[0].toUpperCase() : '?',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 18,
-                      color: AppColors.onPrimary,
-                    ),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: AppColors.onPrimary),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -101,10 +90,7 @@ class AdminMorePage extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        user?.name ?? '—',
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                      ),
+                      Text(user?.name ?? '—', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                       Text(
                         [
                           user?.phoneNumber ?? '',
@@ -120,31 +106,42 @@ class AdminMorePage extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
           tile(can('broadcasts:read'), LucideIcons.megaphone, 'Messages (push / SMS)', () => const AdminMessagesPage()),
-          tile(can('places:read') || can('location_settings:read'), LucideIcons.listTree, 'Location lists & rates', () => const AdminLocationsPage()),
+          tile(
+            can('places:read') || can('location_settings:read'),
+            LucideIcons.listTree,
+            'Location lists & rates',
+            () => const AdminLocationsPage(),
+          ),
           tile(can('warehouses:read'), LucideIcons.warehouse, 'Warehouses', () => const AdminWarehousesPage()),
           tile(can('pricing:read'), LucideIcons.receipt, 'Pricing rules', () => const AdminPricingRulesPage()),
           tile(can('users:read'), LucideIcons.users, 'Users', () => const AdminUsersPage()),
+          tile(can('kyc:read'), LucideIcons.badgeCheck, 'KYC verification', () => const AdminKycPage()),
           tile(can('contacts:read'), LucideIcons.bookUser, 'Customer contacts', () => const AdminContactsPage()),
+          tile(can('payment_qrs:read'), LucideIcons.qrCode, 'Payment QR codes', () => const AdminPaymentQrsPage()),
+          tile(can('api_keys:read'), LucideIcons.keySquare, 'Partner API tokens', () => const AdminPartnerTokensPage()),
+          tile(can('orders:read'), LucideIcons.clipboardList, 'Assignment slips', () => const AdminAssignmentSlipsPage()),
           tile(can('reports:read'), LucideIcons.flag, 'User reports', () => const AdminReportsPage()),
+          tile(can('feedback:read'), LucideIcons.messageSquareText, 'Feedback', () => const AdminFeedbackPage()),
           tile(can('rbac:read'), LucideIcons.shieldCheck, 'Admin access', () => const AdminAccessPage()),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _ActionTile(
+              icon: LucideIcons.keyRound,
+              label: PasswordPage.labelFor(ref.watch(sessionInfoProvider)),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PasswordPage())),
+            ),
+          ),
           _ActionTile(
             icon: LucideIcons.key,
             label: 'API keys',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const ApiKeysPage()),
-            ),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ApiKeysPage())),
           ),
           const SizedBox(height: 24),
           const Text('Appearance', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 10),
           const _ThemeModeSelector(),
           const SizedBox(height: 24),
-          _ActionTile(
-            icon: LucideIcons.logOut,
-            label: 'Log out',
-            destructive: true,
-            onTap: () => _confirmLogout(context, ref),
-          ),
+          _ActionTile(icon: LucideIcons.logOut, label: 'Log out', destructive: true, onTap: () => _confirmLogout(context, ref)),
         ],
       ),
     );
@@ -185,11 +182,7 @@ class _ThemeModeSelector extends ConsumerWidget {
                   ),
                   child: Column(
                     children: [
-                      Icon(
-                        icon,
-                        size: 16,
-                        color: selected == mode ? AppColors.onPrimary : context.colors.text,
-                      ),
+                      Icon(icon, size: 16, color: selected == mode ? AppColors.onPrimary : context.colors.text),
                       const SizedBox(height: 4),
                       Text(
                         label,
@@ -211,12 +204,7 @@ class _ThemeModeSelector extends ConsumerWidget {
 }
 
 class _ActionTile extends StatelessWidget {
-  const _ActionTile({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.destructive = false,
-  });
+  const _ActionTile({required this.icon, required this.label, required this.onTap, this.destructive = false});
 
   final IconData icon;
   final String label;

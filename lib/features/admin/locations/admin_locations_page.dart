@@ -5,10 +5,16 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/admin_access_repository.dart';
+import '../../../data/admin_places_repository.dart';
 import '../../../data/places_repository.dart';
 import '../../../models/admin_access.dart';
+import '../../../models/admin_places.dart';
 import '../../../models/place.dart';
 import '../widgets/admin_gate.dart';
+import '../widgets/undo_redo.dart';
+import 'admin_landmarks.dart';
+import 'admin_places_io.dart';
+import 'admin_rate_centers.dart';
 
 final _placesAdminProvider = FutureProvider.autoDispose<PlacesAdmin>((ref) {
   return ref.watch(placesRepositoryProvider).overview();
@@ -20,41 +26,103 @@ final _routesProvider = FutureProvider.autoDispose<List<PlaceRoute>>((ref) {
 
 String _err(Object e) => e is ApiException ? e.message : 'Something went wrong.';
 
-/// Admin: the "pick from list" locations — list editor, route rates, settings.
-class AdminLocationsPage extends ConsumerWidget {
+/// Editable fields of a node, for undo snapshots (PATCH /places/nodes).
+Map<String, dynamic> _nodeFields(PlaceNode n, [Map<String, String?>? centers]) => {
+  'name': n.name,
+  'code': n.code,
+  'price': n.price,
+  'latitude': n.latitude,
+  'longitude': n.longitude,
+  'isActive': n.isActive,
+  'sortOrder': n.sortOrder,
+  if (centers != null && centers.containsKey(n.id)) 'rateCenterId': centers[n.id],
+};
+
+/// Admin: the "pick from list" locations — list editor, landmarks, review,
+/// rate centres, route rates, settings, import/export. Saved edits can be
+/// undone / redone (app bar buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y).
+class AdminLocationsPage extends ConsumerStatefulWidget {
   const AdminLocationsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AdminLocationsPage> createState() => _AdminLocationsPageState();
+}
+
+class _AdminLocationsPageState extends ConsumerState<AdminLocationsPage> {
+  final _undo = UndoRedoController();
+
+  @override
+  void initState() {
+    super.initState();
+    _undo.applied.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    _undo.applied.removeListener(_reload);
+    _undo.dispose();
+    super.dispose();
+  }
+
+  void _reload() {
+    ref.invalidate(_placesAdminProvider);
+    ref.invalidate(_routesProvider);
+    ref.invalidate(publicPlacesProvider);
+    ref.invalidate(adminRateCentersProvider);
+    ref.invalidate(adminNodeCentersProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final access = ref.watch(adminAccessProvider).value ?? AdminAccess.none;
     final canPlaces = access.can('places:read');
     final canSettings = access.can('location_settings:read');
     if (!canPlaces && !canSettings) {
-      return Scaffold(appBar: AppBar(title: const Text('Location lists')), body: const NoAccessView(what: 'location lists'));
+      return Scaffold(
+        appBar: AppBar(title: const Text('Location lists')),
+        body: const NoAccessView(what: 'location lists'),
+      );
     }
+    final canEdit = access.can('places:update');
     final overview = ref.watch(_placesAdminProvider);
-    return DefaultTabController(
-      length: canPlaces ? 3 : 1,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Location lists'),
-          bottom: TabBar(
-            tabs: [
-              if (canPlaces) const Tab(text: 'List'),
-              if (canPlaces) const Tab(text: 'Route rates'),
-              const Tab(text: 'Settings'),
+    return UndoRedoShortcuts(
+      controller: _undo,
+      child: DefaultTabController(
+        length: canPlaces ? 6 : 1,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('Location lists'),
+            actions: [
+              if (canPlaces) UndoRedoButtons(controller: _undo),
+              if (canPlaces) PlacesImportExportButton(canImport: access.can('places:create') || canEdit, onImported: _reload),
             ],
+            bottom: TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: [
+                if (canPlaces) const Tab(text: 'List'),
+                if (canPlaces) const Tab(text: 'Landmarks'),
+                if (canPlaces) const Tab(text: 'Review'),
+                if (canPlaces) const Tab(text: 'Rate centres'),
+                if (canPlaces) const Tab(text: 'Route rates'),
+                const Tab(text: 'Settings'),
+              ],
+            ),
           ),
-        ),
-        body: overview.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(child: Text(_err(e))),
-          data: (data) => TabBarView(
-            children: [
-              if (canPlaces) _ListTab(data: data, access: access),
-              if (canPlaces) _RoutesTab(data: data, canEdit: access.can('places:update')),
-              _SettingsTab(data: data, access: access),
-            ],
+          body: overview.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => Center(child: Text(_err(e))),
+            data: (data) => TabBarView(
+              children: [
+                if (canPlaces) _ListTab(data: data, access: access, undo: _undo),
+                if (canPlaces) _LandmarksTab(nodes: data.nodes, canEdit: canEdit, undo: _undo),
+                if (canPlaces) AdminLandmarkReviewTab(nodes: data.nodes, canEdit: canEdit, undo: _undo),
+                if (canPlaces)
+                  AdminRateCentersTab(data: data, canEdit: canEdit, undo: _undo, onChanged: () => ref.invalidate(_placesAdminProvider)),
+                if (canPlaces) _RoutesTab(data: data, canEdit: canEdit, undo: _undo),
+                _SettingsTab(data: data, access: access),
+              ],
+            ),
           ),
         ),
       ),
@@ -62,13 +130,40 @@ class AdminLocationsPage extends ConsumerWidget {
   }
 }
 
+class _LandmarksTab extends StatelessWidget {
+  const _LandmarksTab({required this.nodes, required this.canEdit, required this.undo});
+
+  final List<PlaceNode> nodes;
+  final bool canEdit;
+  final UndoRedoController undo;
+
+  @override
+  Widget build(BuildContext context) {
+    final key = GlobalKey<AdminLandmarksTableState>();
+    return Scaffold(
+      floatingActionButton: canEdit
+          ? FloatingActionButton.extended(
+              heroTag: 'add-landmark',
+              onPressed: () => key.currentState?.add(),
+              backgroundColor: AppColors.primary,
+              foregroundColor: AppColors.onPrimary,
+              icon: const Icon(LucideIcons.plus),
+              label: const Text('Add landmark'),
+            )
+          : null,
+      body: AdminLandmarksTable(key: key, nodes: nodes, canEdit: canEdit, undo: undo),
+    );
+  }
+}
+
 // ---------------------------------------------------------------- list tab
 
 class _ListTab extends ConsumerStatefulWidget {
-  const _ListTab({required this.data, required this.access});
+  const _ListTab({required this.data, required this.access, required this.undo});
 
   final PlacesAdmin data;
   final AdminAccess access;
+  final UndoRedoController undo;
 
   @override
   ConsumerState<_ListTab> createState() => _ListTabState();
@@ -111,6 +206,13 @@ class _ListTabState extends ConsumerState<_ListTab> {
     }
   }
 
+  PlacesRepository get _repo => ref.read(placesRepositoryProvider);
+  Map<String, String?> get _centers => ref.read(adminNodeCentersProvider).valueOrNull ?? const {};
+
+  void _record(String label, List<Map<String, dynamic>> before, List<Map<String, dynamic>> after) {
+    widget.undo.push(UndoEntry(label, undo: () => _repo.patch(before), redo: () => _repo.patch(after)));
+  }
+
   Future<void> _edit({PlaceNode? node}) async {
     final result = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -119,14 +221,37 @@ class _ListTabState extends ConsumerState<_ListTab> {
       builder: (_) => _PlaceForm(node: node, levelName: placeLevelName(widget.data.levels, node?.depth ?? _depth)),
     );
     if (result == null) return;
+    final parentId = _parentId;
     await _run(() async {
-      final repo = ref.read(placesRepositoryProvider);
+      final repo = _repo;
       if (node == null) {
-        final created = await repo.create(parentId: _parentId, name: result['name'] as String);
         final rest = Map<String, dynamic>.from(result)..remove('name');
-        if (rest.isNotEmpty) await repo.patch([{'id': created.id, ...rest}]);
+        Future<String> create() async {
+          final created = await repo.create(parentId: parentId, name: result['name'] as String);
+          if (rest.isNotEmpty)
+            await repo.patch([
+              {'id': created.id, ...rest},
+            ]);
+          return created.id;
+        }
+
+        var id = await create();
+        widget.undo.push(UndoEntry('add ${result['name']}', undo: () => repo.delete([id]), redo: () async => id = await create()));
       } else {
-        await repo.patch([{'id': node.id, ...result}]);
+        await repo.patch([
+          {'id': node.id, ...result},
+        ]);
+        final old = _nodeFields(node);
+        final renamed = result['name'] != node.name;
+        _record(
+          renamed ? 'rename ${node.name}' : 'edit ${node.name}',
+          [
+            {'id': node.id, for (final k in result.keys) k: old[k]},
+          ],
+          [
+            {'id': node.id, ...result},
+          ],
+        );
       }
     });
   }
@@ -143,6 +268,7 @@ class _ListTabState extends ConsumerState<_ListTab> {
           decoration: const InputDecoration(labelText: 'Rate (Rs) — blank inherits'),
         ),
         actions: [
+          TextButton(onPressed: () => Navigator.pop(context, 'centre'), child: const Text('Rate centre…')),
           TextButton(onPressed: () => Navigator.pop(context, 'off'), child: const Text('Deactivate')),
           TextButton(onPressed: () => Navigator.pop(context, 'on'), child: const Text('Activate')),
           TextButton(onPressed: () => Navigator.pop(context, 'rate'), child: const Text('Set rate')),
@@ -150,17 +276,88 @@ class _ListTabState extends ConsumerState<_ListTab> {
       ),
     );
     if (action == null) return;
+    if (action == 'centre') {
+      await _setCenter(_selected.toList());
+      setState(_selected.clear);
+      return;
+    }
     final rate = double.tryParse(controller.text.trim());
-    await _run(() => ref.read(placesRepositoryProvider).patch([
-          for (final id in _selected)
-            {
-              'id': id,
-              if (action == 'rate') 'price': rate,
-              if (action == 'on') 'isActive': true,
-              if (action == 'off') 'isActive': false,
-            },
-        ]));
+    final nodes = widget.data.nodes.where((n) => _selected.contains(n.id)).toList();
+    final after = [
+      for (final n in nodes)
+        {'id': n.id, if (action == 'rate') 'price': rate, if (action == 'on') 'isActive': true, if (action == 'off') 'isActive': false},
+    ];
+    final before = [
+      for (final n in nodes) {'id': n.id, if (action == 'rate') 'price': n.price, if (action != 'rate') 'isActive': n.isActive},
+    ];
+    await _run(() async {
+      await _repo.patch(after);
+      _record(
+        switch (action) {
+          'rate' => 'set rate on ${nodes.length} place(s)',
+          'on' => 'activate ${nodes.length} place(s)',
+          _ => 'deactivate ${nodes.length} place(s)',
+        },
+        before,
+        after,
+      );
+    });
     setState(_selected.clear);
+  }
+
+  /// Links places to a rate centre (or clears it).
+  Future<void> _setCenter(List<String> ids) async {
+    List<AdminRateCenter> centers;
+    try {
+      centers = await ref.read(adminRateCentersProvider.future);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_err(e))));
+      return;
+    }
+    if (!mounted) return;
+    final picked = await showModalBottomSheet<(bool, String?)>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              leading: const Icon(LucideIcons.circleSlash),
+              title: const Text('No centre (use default)'),
+              onTap: () => Navigator.pop(context, (true, null)),
+            ),
+            for (final c in centers)
+              ListTile(
+                leading: const Icon(LucideIcons.locateFixed),
+                title: Text(c.name),
+                subtitle: Text(
+                  'Rs ${c.baseCharge.toStringAsFixed(0)} + ${c.perKmCharge.toStringAsFixed(0)}/km${c.isDefault ? ' · default' : ''}',
+                ),
+                onTap: () => Navigator.pop(context, (true, c.id)),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    final repo = ref.read(adminPlacesRepositoryProvider);
+    final old = {for (final id in ids) id: _centers[id]};
+    final name = centers.where((c) => c.id == picked.$2).firstOrNull?.name ?? 'no centre';
+    await _run(() async {
+      await repo.setNodeCenter(ids, picked.$2);
+      widget.undo.push(
+        UndoEntry(
+          'set rate centre $name on ${ids.length} place(s)',
+          undo: () => _repo.patch([
+            for (final e in old.entries) {'id': e.key, 'rateCenterId': e.value},
+          ]),
+          redo: () => repo.setNodeCenter(ids, picked.$2),
+        ),
+      );
+      ref.invalidate(adminNodeCentersProvider);
+      ref.invalidate(adminRateCentersProvider);
+    });
   }
 
   Future<void> _delete(List<String> ids) async {
@@ -168,7 +365,9 @@ class _ListTabState extends ConsumerState<_ListTab> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete?'),
-        content: Text('Delete ${ids.length} place(s) and everything inside them? Their route rates go too.'),
+        content: Text(
+          'Delete ${ids.length} place(s) and everything inside them? Their route rates go too (undo restores places and landmarks, not route rates).',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           TextButton(
@@ -179,7 +378,51 @@ class _ListTabState extends ConsumerState<_ListTab> {
       ),
     );
     if (ok != true) return;
-    await _run(() => ref.read(placesRepositoryProvider).delete(ids));
+    final all = widget.data.nodes;
+    final centers = _centers;
+    await _run(() async {
+      // Snapshot the subtrees (nodes + landmarks) so undo can rebuild them.
+      final doomed = <String>{...ids};
+      var grew = true;
+      while (grew) {
+        grew = false;
+        for (final n in all) {
+          if (n.parentId != null && doomed.contains(n.parentId) && doomed.add(n.id)) grew = true;
+        }
+      }
+      final roots = ids.where((id) => !doomed.contains(all.where((n) => n.id == id).firstOrNull?.parentId)).toList();
+      final snapshot = all.where((n) => doomed.contains(n.id)).toList()..sort((a, b) => a.depth.compareTo(b.depth));
+      final landmarksRepo = ref.read(adminPlacesRepositoryProvider);
+      final landmarks = [for (final r in roots) ...await landmarksRepo.allLandmarksUnder(r)];
+      await _repo.delete(ids);
+      var currentIds = [...roots];
+      final label = ids.length == 1
+          ? 'delete ${all.where((n) => n.id == ids.first).firstOrNull?.name ?? 'place'}'
+          : 'delete ${ids.length} places';
+      widget.undo.push(
+        UndoEntry(
+          label,
+          undo: () async {
+            final idMap = <String, String>{};
+            for (final n in snapshot) {
+              final parent = n.parentId == null ? null : (idMap[n.parentId] ?? n.parentId);
+              final created = await _repo.create(parentId: parent, name: n.name);
+              idMap[n.id] = created.id;
+              await _repo.patch([
+                {'id': created.id, ..._nodeFields(n, centers)},
+              ]);
+            }
+            for (final l in landmarks) {
+              final body = landmarkBody(l)..removeWhere((_, v) => v == null);
+              if (l.placeNodeId != null) body['placeNodeId'] = idMap[l.placeNodeId] ?? l.placeNodeId;
+              await landmarksRepo.createLandmark(body);
+            }
+            currentIds = [for (final r in roots) idMap[r] ?? r];
+          },
+          redo: () => _repo.delete(currentIds),
+        ),
+      );
+    });
     setState(_selected.clear);
   }
 
@@ -188,10 +431,19 @@ class _ListTabState extends ConsumerState<_ListTab> {
     final i = items.indexWhere((n) => n.id == node.id);
     final j = i + dir;
     if (j < 0 || j >= items.length) return;
-    final reordered = [...items]..removeAt(i)..insert(j, node);
-    await _run(() => ref.read(placesRepositoryProvider).patch([
-          for (var k = 0; k < reordered.length; k++) {'id': reordered[k].id, 'sortOrder': k},
-        ]));
+    final reordered = [...items]
+      ..removeAt(i)
+      ..insert(j, node);
+    final before = [
+      for (final n in items) {'id': n.id, 'sortOrder': n.sortOrder},
+    ];
+    final after = [
+      for (var k = 0; k < reordered.length; k++) {'id': reordered[k].id, 'sortOrder': k},
+    ];
+    await _run(() async {
+      await _repo.patch(after);
+      _record('move ${node.name} ${dir < 0 ? 'up' : 'down'}', before, after);
+    });
   }
 
   @override
@@ -199,6 +451,8 @@ class _ListTabState extends ConsumerState<_ListTab> {
     final a = widget.access;
     final items = _items;
     final levelName = placeLevelName(widget.data.levels, _depth);
+    final centerOf = ref.watch(adminNodeCentersProvider).valueOrNull ?? const <String, String?>{};
+    final centerNames = {for (final c in ref.watch(adminRateCentersProvider).valueOrNull ?? const <AdminRateCenter>[]) c.id: c.name};
     return Scaffold(
       floatingActionButton: a.can('places:create')
           ? FloatingActionButton.extended(
@@ -220,10 +474,7 @@ class _ListTabState extends ConsumerState<_ListTab> {
                 ActionChip(label: const Text('All'), onPressed: () => setState(() => _trail.clear())),
                 for (var i = 0; i < _trail.length; i++) ...[
                   const Icon(LucideIcons.chevronRight, size: 14),
-                  ActionChip(
-                    label: Text(_trail[i].name),
-                    onPressed: () => setState(() => _trail.removeRange(i + 1, _trail.length)),
-                  ),
+                  ActionChip(label: Text(_trail[i].name), onPressed: () => setState(() => _trail.removeRange(i + 1, _trail.length))),
                 ],
               ],
             ),
@@ -235,16 +486,21 @@ class _ListTabState extends ConsumerState<_ListTab> {
                 children: [
                   Text('${_selected.length} selected'),
                   const Spacer(),
-                  if (a.can('places:update')) TextButton(onPressed: _bulk, child: const Text('Set rate / active')),
+                  if (a.can('places:update')) TextButton(onPressed: _bulk, child: const Text('Set rate / centre / active')),
                   if (a.can('places:delete'))
-                    IconButton(onPressed: () => _delete(_selected.toList()), icon: const Icon(LucideIcons.trash2, color: AppColors.danger)),
+                    IconButton(
+                      onPressed: () => _delete(_selected.toList()),
+                      icon: const Icon(LucideIcons.trash2, color: AppColors.danger),
+                    ),
                   IconButton(onPressed: () => setState(_selected.clear), icon: const Icon(LucideIcons.x)),
                 ],
               ),
             ),
           Expanded(
             child: items.isEmpty
-                ? Center(child: Text('No ${levelName.toLowerCase()} here yet.', style: TextStyle(color: context.colors.textMuted)))
+                ? Center(
+                    child: Text('No ${levelName.toLowerCase()} here yet.', style: TextStyle(color: context.colors.textMuted)),
+                  )
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
                     itemCount: items.length,
@@ -284,9 +540,12 @@ class _ListTabState extends ConsumerState<_ListTab> {
                                       ),
                                       Text(
                                         [
-                                          rate == null ? 'No rate' : 'Rs ${rate.toStringAsFixed(0)}${n.price == null ? ' (inherited)' : ''}',
+                                          rate == null
+                                              ? 'No rate'
+                                              : 'Rs ${rate.toStringAsFixed(0)}${n.price == null ? ' (inherited)' : ''}',
                                           if (kids > 0) '$kids ${placeLevelName(widget.data.levels, n.depth + 1).toLowerCase()}(s)',
                                           if (n.code != null) n.code!,
+                                          if (centerNames[centerOf[n.id]] != null) '⌖ ${centerNames[centerOf[n.id]]}',
                                         ].join(' · '),
                                         style: TextStyle(fontSize: 12, color: context.colors.textMuted),
                                       ),
@@ -304,10 +563,25 @@ class _ListTabState extends ConsumerState<_ListTab> {
                                         _move(n, 1);
                                       case 'delete':
                                         _delete([n.id]);
+                                      case 'landmarks':
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => AdminNodeLandmarksPage(
+                                              node: n,
+                                              nodes: widget.data.nodes,
+                                              canEdit: a.can('places:update'),
+                                              undo: widget.undo,
+                                            ),
+                                          ),
+                                        );
+                                      case 'centre':
+                                        _setCenter([n.id]);
                                     }
                                   },
                                   itemBuilder: (_) => [
                                     if (a.can('places:update')) const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                                    const PopupMenuItem(value: 'landmarks', child: Text('Landmarks')),
+                                    if (a.can('places:update')) const PopupMenuItem(value: 'centre', child: Text('Rate centre…')),
                                     if (a.can('places:update')) const PopupMenuItem(value: 'up', child: Text('Move up')),
                                     if (a.can('places:update')) const PopupMenuItem(value: 'down', child: Text('Move down')),
                                     if (a.can('places:delete')) const PopupMenuItem(value: 'delete', child: Text('Delete')),
@@ -363,11 +637,20 @@ class _PlaceFormState extends State<_PlaceForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(widget.node == null ? 'New ${widget.levelName}' : 'Edit ${widget.node!.name}',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          Text(
+            widget.node == null ? 'New ${widget.levelName}' : 'Edit ${widget.node!.name}',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
           const SizedBox(height: 12),
-          TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name'), textCapitalization: TextCapitalization.words),
-          TextField(controller: _code, decoration: const InputDecoration(labelText: 'Code (optional)')),
+          TextField(
+            controller: _name,
+            decoration: const InputDecoration(labelText: 'Name'),
+            textCapitalization: TextCapitalization.words,
+          ),
+          TextField(
+            controller: _code,
+            decoration: const InputDecoration(labelText: 'Code (optional)'),
+          ),
           TextField(
             controller: _price,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -392,7 +675,12 @@ class _PlaceFormState extends State<_PlaceForm> {
               ),
             ],
           ),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Active'), value: _active, onChanged: (v) => setState(() => _active = v)),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Active'),
+            value: _active,
+            onChanged: (v) => setState(() => _active = v),
+          ),
           const SizedBox(height: 8),
           FilledButton(
             onPressed: () {
@@ -418,10 +706,11 @@ class _PlaceFormState extends State<_PlaceForm> {
 // ---------------------------------------------------------------- routes tab
 
 class _RoutesTab extends ConsumerStatefulWidget {
-  const _RoutesTab({required this.data, required this.canEdit});
+  const _RoutesTab({required this.data, required this.canEdit, required this.undo});
 
   final PlacesAdmin data;
   final bool canEdit;
+  final UndoRedoController undo;
 
   @override
   ConsumerState<_RoutesTab> createState() => _RoutesTabState();
@@ -448,7 +737,21 @@ class _RoutesTabState extends ConsumerState<_RoutesTab> {
     final price = text.trim().isEmpty ? null : double.tryParse(text.trim());
     if (text.trim().isNotEmpty && price == null) return;
     try {
-      await ref.read(placesRepositoryProvider).saveRoute(fromNodeId: from, toNodeId: to, price: price, bidirectional: _bothWays);
+      final repo = ref.read(placesRepositoryProvider);
+      final routes = ref.read(_routesProvider).valueOrNull ?? const <PlaceRoute>[];
+      final old =
+          routes.where((r) => r.fromNodeId == from && r.toNodeId == to).firstOrNull ??
+          routes.where((r) => r.bidirectional && r.fromNodeId == to && r.toNodeId == from).firstOrNull;
+      final both = _bothWays;
+      await repo.saveRoute(fromNodeId: from, toNodeId: to, price: price, bidirectional: both);
+      String name(String id) => widget.data.nodes.where((n) => n.id == id).firstOrNull?.name ?? '?';
+      widget.undo.push(
+        UndoEntry(
+          'route ${name(from)} → ${name(to)}',
+          undo: () => repo.saveRoute(fromNodeId: from, toNodeId: to, price: old?.price, bidirectional: old?.bidirectional ?? both),
+          redo: () => repo.saveRoute(fromNodeId: from, toNodeId: to, price: price, bidirectional: both),
+        ),
+      );
       ref.invalidate(_routesProvider);
     } catch (e) {
       if (!mounted) return;
@@ -493,7 +796,13 @@ class _RoutesTabState extends ConsumerState<_RoutesTab> {
                 initialValue: from?.id,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'From'),
-                items: [for (final p in places) DropdownMenuItem(value: p.id, child: Text(_label(p), overflow: TextOverflow.ellipsis))],
+                items: [
+                  for (final p in places)
+                    DropdownMenuItem(
+                      value: p.id,
+                      child: Text(_label(p), overflow: TextOverflow.ellipsis),
+                    ),
+                ],
                 onChanged: (id) => setState(() => _fromId = id),
               ),
             ),
@@ -507,7 +816,10 @@ class _RoutesTabState extends ConsumerState<_RoutesTab> {
         ),
         if (from != null)
           routes.when(
-            loading: () => const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+            loading: () => const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            ),
             error: (e, _) => Text(_err(e)),
             data: (list) => Column(
               children: [
@@ -515,7 +827,8 @@ class _RoutesTabState extends ConsumerState<_RoutesTab> {
                   _RouteRow(
                     key: ValueKey('${from.id}>${to.id}'),
                     label: _label(to),
-                    route: list.where((r) => r.fromNodeId == from.id && r.toNodeId == to.id).firstOrNull ??
+                    route:
+                        list.where((r) => r.fromNodeId == from.id && r.toNodeId == to.id).firstOrNull ??
                         list.where((r) => r.bidirectional && r.fromNodeId == to.id && r.toNodeId == from.id).firstOrNull,
                     mirrored: !list.any((r) => r.fromNodeId == from.id && r.toNodeId == to.id),
                     enabled: widget.canEdit,
@@ -663,17 +976,16 @@ class _SettingsTabState extends ConsumerState<_SettingsTab> {
     bool? landmarkRequired,
     PlacePricingMode? pricingMode,
     PlaceCenterCombine? centerCombine,
-  }) =>
-      LocationSettings(
-        mapEnabled: mapEnabled ?? _s.mapEnabled,
-        listEnabled: listEnabled ?? _s.listEnabled,
-        landmarkEnabled: landmarkEnabled ?? _s.landmarkEnabled,
-        landmarkRequired: landmarkRequired ?? _s.landmarkRequired,
-        pricingMode: pricingMode ?? _s.pricingMode,
-        centerCombine: centerCombine ?? _s.centerCombine,
-        includedWeightKg: _s.includedWeightKg,
-        extraPerKg: _s.extraPerKg,
-      );
+  }) => LocationSettings(
+    mapEnabled: mapEnabled ?? _s.mapEnabled,
+    listEnabled: listEnabled ?? _s.listEnabled,
+    landmarkEnabled: landmarkEnabled ?? _s.landmarkEnabled,
+    landmarkRequired: landmarkRequired ?? _s.landmarkRequired,
+    pricingMode: pricingMode ?? _s.pricingMode,
+    centerCombine: centerCombine ?? _s.centerCombine,
+    includedWeightKg: _s.includedWeightKg,
+    extraPerKg: _s.extraPerKg,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -795,15 +1107,17 @@ class _SettingsTabState extends ConsumerState<_SettingsTab> {
                 TextButton.icon(
                   onPressed: _levels.length >= 10
                       ? null
-                      : () => setState(() => _levels = [
-                            ..._levels,
-                            PlaceLevel(depth: _levels.length, name: '', isVisible: true, isRequired: false),
-                          ]),
+                      : () => setState(
+                          () => _levels = [..._levels, PlaceLevel(depth: _levels.length, name: '', isVisible: true, isRequired: false)],
+                        ),
                   icon: const Icon(LucideIcons.plus),
                   label: const Text('Add level'),
                 ),
                 if (_levels.length > 1)
-                  TextButton(onPressed: () => setState(() => _levels = _levels.sublist(0, _levels.length - 1)), child: const Text('Remove last')),
+                  TextButton(
+                    onPressed: () => setState(() => _levels = _levels.sublist(0, _levels.length - 1)),
+                    child: const Text('Remove last'),
+                  ),
               ],
             ),
           ),
@@ -824,7 +1138,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
-        child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-      );
+    padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
+    child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+  );
 }

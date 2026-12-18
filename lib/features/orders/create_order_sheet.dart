@@ -30,6 +30,9 @@ import '../../widgets/primary_button.dart';
 import '../../widgets/sheet_header.dart';
 import '../home/saved_addresses_page.dart';
 import '../../data/contacts_repository.dart';
+import '../../data/kyc_repository.dart';
+import '../kyc/kyc_page.dart';
+import '../kyc/kyc_widgets.dart';
 import '../../models/contact.dart' as saved;
 import '../contacts/contact_utils.dart' show contactPicked;
 import '../contacts/saved_contact_picker.dart';
@@ -585,6 +588,7 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
                     latitude: custom.latitude,
                     longitude: custom.longitude,
                     landmark: custom.landmark,
+                    landmarkId: custom.landmarkId,
                     placeNodeId: custom.placeNodeId,
                   )
                 : null,
@@ -616,6 +620,7 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
               latitude: delivery.latitude,
               longitude: delivery.longitude,
               landmark: delivery.landmark,
+              landmarkId: delivery.landmarkId,
               placeNodeId: delivery.placeNodeId,
             ),
             packages: _packages
@@ -654,12 +659,38 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
           ? e.message
           : 'Could not create the shipment.';
       if (!mounted) return;
+      if (e is ApiException && e.code == 'KYC_REQUIRED') {
+        ref.invalidate(myKycProvider);
+        await _showKycRequired(message);
+        return;
+      }
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
+  }
+
+  Future<void> _showKycRequired(String message) async {
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Verification needed'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Verify business'),
+          ),
+        ],
+      ),
+    );
+    if (open == true && mounted) openKycPage(context);
   }
 
   @override
@@ -702,6 +733,15 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
                         style: Theme.of(context).textTheme.headlineMedium,
                       ),
                       const SizedBox(height: 20),
+                      if (ref.watch(myKycProvider).valueOrNull?.orderRule
+                          case final rule?
+                          when (rule.message?.isNotEmpty ?? false)) ...[
+                        OrderRuleBanner(
+                          rule: rule,
+                          onOpenKyc: () => openKycPage(context),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       Text(
                         'Receiver',
                         style: Theme.of(context).textTheme.titleMedium,

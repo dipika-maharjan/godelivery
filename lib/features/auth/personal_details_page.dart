@@ -10,27 +10,13 @@ import '../../providers/auth_provider.dart';
 import '../../widgets/app_text_field.dart';
 import '../../widgets/city_province_fields.dart';
 import '../../widgets/location_picker.dart';
+import '../../widgets/password_field.dart';
 import '../../widgets/primary_button.dart';
 
-class PersonalDetailsArgs {
-  const PersonalDetailsArgs({
-    required this.signupToken,
-    required this.phoneNumber,
-  });
-
-  final String signupToken;
-  final String phoneNumber;
-}
-
+/// Complete signup. Reached by router redirect whenever the stored session
+/// is signup-required; the session token itself authorizes the call.
 class PersonalDetailsPage extends ConsumerStatefulWidget {
-  const PersonalDetailsPage({
-    super.key,
-    required this.signupToken,
-    required this.phoneNumber,
-  });
-
-  final String signupToken;
-  final String phoneNumber;
+  const PersonalDetailsPage({super.key});
 
   @override
   ConsumerState<PersonalDetailsPage> createState() =>
@@ -41,6 +27,8 @@ class _PersonalDetailsPageState extends ConsumerState<PersonalDetailsPage> {
   final _nameController = TextEditingController();
   final _shopNameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _confirmController = TextEditingController();
 
   PickedLocation? _pickedLocation;
   String _city = NepalGeo.defaultCity;
@@ -52,13 +40,29 @@ class _PersonalDetailsPageState extends ConsumerState<PersonalDetailsPage> {
     _nameController.dispose();
     _shopNameController.dispose();
     _emailController.dispose();
+    _passwordController.dispose();
+    _confirmController.dispose();
     super.dispose();
   }
 
   bool get _isValid =>
       _nameController.text.trim().isNotEmpty &&
       _shopNameController.text.trim().isNotEmpty &&
-      _pickedLocation != null;
+      _pickedLocation != null &&
+      newPasswordError(_passwordController.text) == null &&
+      _confirmController.text == _passwordController.text;
+
+  String? get _passwordError {
+    final password = _passwordController.text;
+    if (password.isEmpty) return null;
+    final error = newPasswordError(password);
+    if (error != null) return error;
+    if (_confirmController.text.isNotEmpty &&
+        _confirmController.text != password) {
+      return "Passwords don't match.";
+    }
+    return null;
+  }
 
   Future<void> _pickLocation() async {
     final picked = await LocationPicker.pickLocation(
@@ -78,7 +82,7 @@ class _PersonalDetailsPageState extends ConsumerState<PersonalDetailsPage> {
       await ref
           .read(authControllerProvider.notifier)
           .completeSignup(
-            signupToken: widget.signupToken,
+            password: _passwordController.text,
             name: _nameController.text.trim(),
             shopName: _shopNameController.text.trim(),
             email: _emailController.text.trim().isEmpty
@@ -113,7 +117,17 @@ class _PersonalDetailsPageState extends ConsumerState<PersonalDetailsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        actions: [
+          TextButton(
+            onPressed: _submitting
+                ? null
+                : () => ref.read(authControllerProvider.notifier).logout(),
+            child: const Text('Use another number'),
+          ),
+        ],
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
         child: Column(
@@ -151,6 +165,30 @@ class _PersonalDetailsPageState extends ConsumerState<PersonalDetailsPage> {
               hint: 'you@example.com',
               keyboardType: TextInputType.emailAddress,
             ),
+            const SizedBox(height: 16),
+            PasswordField(
+              controller: _passwordController,
+              label: 'Password',
+              isNewPassword: true,
+              helperText:
+                  'At least $kMinPasswordLength characters. Use it to sign in '
+                  'with your phone or email.',
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 16),
+            PasswordField(
+              controller: _confirmController,
+              label: 'Confirm password',
+              isNewPassword: true,
+              onChanged: (_) => setState(() {}),
+            ),
+            if (_passwordError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _passwordError!,
+                style: const TextStyle(color: AppColors.danger, fontSize: 12.5),
+              ),
+            ],
             const SizedBox(height: 16),
             Text(
               'Shop location',

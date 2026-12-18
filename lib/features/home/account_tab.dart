@@ -1,11 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../core/widgets/floating_nav.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../data/kyc_repository.dart';
 import '../../data/order_repository.dart';
+import '../../models/kyc.dart';
+import '../kyc/kyc_page.dart';
 import 'edit_profile_page.dart';
 import 'feedback_page.dart';
 import '../account/privacy_account_page.dart';
@@ -38,11 +42,12 @@ class AccountTab extends ConsumerWidget {
         .valueOrNull
         ?.length;
     final packageInfo = ref.watch(packageInfoProvider).valueOrNull;
+    final kycStatus = ref.watch(myKycProvider).valueOrNull?.status;
 
     return SafeArea(
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
+        padding: EdgeInsets.fromLTRB(20, 16, 20, floatingNavClearance(context)),
         children: [
           const Text(
             'Account',
@@ -149,6 +154,15 @@ class AccountTab extends ConsumerWidget {
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const EditProfilePage()),
             ),
+          ),
+          const SizedBox(height: 10),
+          _ActionTile(
+            icon: LucideIcons.badgeCheck,
+            label: [
+              'Business verification (KYC)',
+              if (kycStatus != null) kycStatusLabel(kycStatus),
+            ].join(' · '),
+            onTap: () => openKycPage(context),
           ),
           const SizedBox(height: 10),
           _ActionTile(
@@ -284,7 +298,7 @@ class AccountTab extends ConsumerWidget {
       builder: (context) => AlertDialog(
         title: const Text('Log out?'),
         content: const Text(
-          "You'll need to verify your phone number again to sign back in.",
+          "You'll need to sign in again on this device.",
         ),
         actions: [
           TextButton(

@@ -106,13 +106,155 @@ String paymentMethodToJson(PaymentMethod method) => switch (method) {
   PaymentMethod.connectIps => 'CONNECTIPS',
 };
 
-enum PaymentStatus { pending, paid, failed }
+enum PaymentStatus { pending, proofSubmitted, paid, failed }
 
 PaymentStatus paymentStatusFromJson(String value) => switch (value) {
   'PAID' => PaymentStatus.paid,
+  'PROOF_SUBMITTED' => PaymentStatus.proofSubmitted,
   'FAILED' => PaymentStatus.failed,
   _ => PaymentStatus.pending,
 };
+
+/// `PICKUP` / `DELIVERY` — which half of the trip a rider, proof or rating
+/// belongs to.
+enum OrderLeg { pickup, delivery }
+
+OrderLeg orderLegFromJson(String? value) =>
+    value == 'DELIVERY' ? OrderLeg.delivery : OrderLeg.pickup;
+
+String orderLegToJson(OrderLeg leg) =>
+    leg == OrderLeg.delivery ? 'DELIVERY' : 'PICKUP';
+
+/// What a payment proof is evidence for.
+enum PaymentProofKind { deliveryCharge, codAmount }
+
+PaymentProofKind paymentProofKindFromJson(String? value) =>
+    value == 'COD_AMOUNT' ? PaymentProofKind.codAmount : PaymentProofKind.deliveryCharge;
+
+String paymentProofKindToJson(PaymentProofKind kind) =>
+    kind == PaymentProofKind.codAmount ? 'COD_AMOUNT' : 'DELIVERY_CHARGE';
+
+String paymentProofKindLabel(PaymentProofKind kind) => switch (kind) {
+  PaymentProofKind.deliveryCharge => 'Delivery charge',
+  PaymentProofKind.codAmount => 'COD amount',
+};
+
+enum PaymentProofStatus { pending, approved, rejected }
+
+PaymentProofStatus paymentProofStatusFromJson(String? value) => switch (value) {
+  'APPROVED' => PaymentProofStatus.approved,
+  'REJECTED' => PaymentProofStatus.rejected,
+  _ => PaymentProofStatus.pending,
+};
+
+DateTime? _date(Object? value) =>
+    value == null ? null : DateTime.tryParse(value as String);
+
+/// `OrderPaymentProofResponseDto` — a photo and/or a signature submitted as
+/// evidence of a payment, reviewed by an admin.
+class OrderPaymentProof {
+  const OrderPaymentProof({
+    required this.id,
+    this.mediaAssetId,
+    this.signatureDataUrl,
+    required this.kind,
+    required this.submitterRole,
+    this.note,
+    required this.leg,
+    required this.payer,
+    required this.paymentMethod,
+    required this.amount,
+    required this.currency,
+    required this.status,
+    this.submittedById,
+    this.submittedByName,
+    required this.createdAt,
+    this.reviewedByName,
+    this.reviewedAt,
+    this.rejectionReason,
+  });
+
+  factory OrderPaymentProof.fromJson(Map<String, dynamic> json) {
+    final submittedBy = json['submittedBy'] as Map<String, dynamic>?;
+    final reviewedBy = json['reviewedBy'] as Map<String, dynamic>?;
+    return OrderPaymentProof(
+      id: json['id'] as String,
+      mediaAssetId: json['mediaAssetId'] as String?,
+      signatureDataUrl: json['signatureDataUrl'] as String?,
+      kind: paymentProofKindFromJson(json['kind'] as String?),
+      submitterRole: json['submitterRole'] as String? ?? 'CUSTOMER',
+      note: json['note'] as String?,
+      leg: orderLegFromJson(json['leg'] as String?),
+      payer: orderPayerFromJson(json['payer'] as String? ?? 'SENDER'),
+      paymentMethod: paymentMethodFromJson(
+        json['paymentMethod'] as String? ?? 'COD',
+      ),
+      amount: '${json['amount'] ?? '0'}',
+      currency: json['currency'] as String? ?? 'NPR',
+      status: paymentProofStatusFromJson(json['status'] as String?),
+      submittedById: submittedBy?['id'] as String?,
+      submittedByName: submittedBy?['name'] as String?,
+      createdAt: _date(json['createdAt']) ?? DateTime.now(),
+      reviewedByName: reviewedBy?['name'] as String?,
+      reviewedAt: _date(json['reviewedAt']),
+      rejectionReason: json['rejectionReason'] as String?,
+    );
+  }
+
+  final String id;
+  final String? mediaAssetId;
+  final String? signatureDataUrl;
+  final PaymentProofKind kind;
+
+  /// `CUSTOMER` or `RIDER`.
+  final String submitterRole;
+  final String? note;
+  final OrderLeg leg;
+  final OrderPayer payer;
+  final PaymentMethod paymentMethod;
+  final String amount;
+  final String currency;
+  final PaymentProofStatus status;
+  final String? submittedById;
+  final String? submittedByName;
+  final DateTime createdAt;
+  final String? reviewedByName;
+  final DateTime? reviewedAt;
+  final String? rejectionReason;
+}
+
+/// `OrderRiderRatingDto` — a customer's stars for one leg's rider.
+class OrderRiderRating {
+  const OrderRiderRating({
+    required this.id,
+    required this.riderId,
+    required this.raterId,
+    required this.leg,
+    required this.stars,
+    this.comment,
+    required this.createdAt,
+  });
+
+  factory OrderRiderRating.fromJson(Map<String, dynamic> json) {
+    return OrderRiderRating(
+      id: json['id'] as String,
+      riderId: json['riderId'] as String,
+      raterId: json['raterId'] as String,
+      leg: orderLegFromJson(json['leg'] as String?),
+      stars: (json['stars'] as num).toInt(),
+      comment: json['comment'] as String?,
+      createdAt: _date(json['createdAt']) ?? DateTime.now(),
+    );
+  }
+
+  final String id;
+  final String riderId;
+  final String raterId;
+  final OrderLeg leg;
+  final int stars;
+  final String? comment;
+  final DateTime createdAt;
+}
 
 class MediaAsset {
   const MediaAsset({
@@ -299,6 +441,9 @@ class Order {
     required this.trackingEvents,
     required this.createdAt,
     required this.updatedAt,
+    this.remarks,
+    this.paymentProofs = const [],
+    this.riderRatings = const [],
   });
 
   factory Order.fromJson(Map<String, dynamic> json) {
@@ -383,6 +528,13 @@ class Order {
           .toList(),
       createdAt: DateTime.parse(json['createdAt'] as String),
       updatedAt: DateTime.parse(json['updatedAt'] as String),
+      remarks: json['remarks'] as String?,
+      paymentProofs: ((json['paymentProofs'] as List?) ?? const [])
+          .map((e) => OrderPaymentProof.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      riderRatings: ((json['riderRatings'] as List?) ?? const [])
+          .map((e) => OrderRiderRating.fromJson(e as Map<String, dynamic>))
+          .toList(),
     );
   }
 
@@ -431,4 +583,7 @@ class Order {
   final List<OrderTrackingEvent> trackingEvents;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? remarks;
+  final List<OrderPaymentProof> paymentProofs;
+  final List<OrderRiderRating> riderRatings;
 }

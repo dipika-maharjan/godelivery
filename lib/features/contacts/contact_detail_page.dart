@@ -16,6 +16,7 @@ import 'contact_utils.dart';
 import 'contacts_page.dart' show sendToContact;
 import 'recurring_orders_page.dart';
 import 'recurring_schedule_sheet.dart';
+import '../../core/utils/date_format.dart';
 
 class ContactDetailPage extends ConsumerStatefulWidget {
   const ContactDetailPage({super.key, required this.contactId});
@@ -128,7 +129,7 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
                 if (c.notes != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(c.notes!)),
                 const SizedBox(height: 8),
                 Text(
-                  '${c.orderCount} sent${c.lastOrderedAt != null ? ' · last ${shortDate.format(c.lastOrderedAt!)}' : ''}'
+                  '${c.orderCount} sent${c.lastOrderedAt != null ? ' · last ${formatDateTime(c.lastOrderedAt)}' : ''}'
                   '${c.isRegistered ? ' · on GoDelivery' : ''}',
                   style: TextStyle(color: context.colors.textMuted),
                 ),
