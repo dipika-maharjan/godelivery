@@ -1,14 +1,84 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/theme/app_theme.dart';
-import '../core/network/api_exception.dart';
-import '../data/riders_repository.dart';
-import '../models/rider.dart';
+import '../providers/rider_availability_provider.dart';
+
+/// The rider "go online" flow: phone location must be on and permitted
+/// before the rider can go online, and the current position is sent with
+/// the request. Explains (and offers to open Settings for) whatever is
+/// missing. Returns true once the rider is online.
+Future<bool> goOnlineWithLocation(BuildContext context, WidgetRef ref) async {
+  final controller = ref.read(riderAvailabilityProvider.notifier);
+  final problem = await controller.ensureLocationReady();
+  if (!context.mounted) return false;
+  switch (problem) {
+    case RiderLocationProblem.servicesOff:
+      final open = await _askToOpenSettings(
+        context,
+        title: 'Turn on location',
+        message:
+            'Your phone location is off. Turn it on to go online and take '
+            'jobs — customers and admins see where you are while you ride.',
+      );
+      if (open) await Geolocator.openLocationSettings();
+      return false;
+    case RiderLocationProblem.permissionBlocked:
+      final open = await _askToOpenSettings(
+        context,
+        title: 'Allow location access',
+        message:
+            'Location access is blocked for GoDelivery. Allow it in '
+            'Settings to go online.',
+      );
+      if (open) await Geolocator.openAppSettings();
+      return false;
+    case RiderLocationProblem.permissionDenied:
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Location permission is needed to go online. You can only take '
+            'jobs while sharing your location.',
+          ),
+        ),
+      );
+      return false;
+    case null:
+      break;
+  }
+  final error = await controller.goOnline();
+  if (error != null && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+  }
+  return error == null;
+}
+
+Future<bool> _askToOpenSettings(
+  BuildContext context, {
+  required String title,
+  required String message,
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Not now'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Open settings'),
+        ),
+      ],
+    ),
+  );
+  return result == true;
+}
 
 class RiderAvailabilityCard extends ConsumerStatefulWidget {
   const RiderAvailabilityCard({super.key});
@@ -18,136 +88,31 @@ class RiderAvailabilityCard extends ConsumerStatefulWidget {
       _RiderAvailabilityCardState();
 }
 
-class _RiderAvailabilityCardState extends ConsumerState<RiderAvailabilityCard>
-    with WidgetsBindingObserver {
-  Rider? _rider;
-  bool _loading = true;
-  bool _acting = false;
-  StreamSubscription<ServiceStatus>? _locationStatusSubscription;
-
+class _RiderAvailabilityCardState extends ConsumerState<RiderAvailabilityCard> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _locationStatusSubscription = Geolocator.getServiceStatusStream().listen(
-      _onLocationServiceStatus,
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => ref.read(riderAvailabilityProvider.notifier).load(),
     );
-    _load();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _locationStatusSubscription?.cancel();
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _syncAvailabilityWithLocation();
-  }
-
-  void _onLocationServiceStatus(ServiceStatus status) {
-    if (status == ServiceStatus.disabled) _disableAvailability();
-  }
-
-  Future<void> _load() async {
-    try {
-      final rider = await ref.read(ridersRepositoryProvider).getMe();
-      if (!mounted) return;
-      setState(() {
-        _rider = rider;
-        _loading = false;
-      });
-      await _syncAvailabilityWithLocation();
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<String?> _ensureLocationForAvailability() async {
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.deniedForever) {
-      await Geolocator.openAppSettings();
-      return 'Allow location access in Settings, then try again.';
-    }
-    if (permission == LocationPermission.denied) {
-      return 'Location permission is needed to go online.';
-    }
-    if (!await Geolocator.isLocationServiceEnabled()) {
-      await Geolocator.openLocationSettings();
-      return 'Turn on location services, then try again.';
-    }
-    return null;
-  }
-
-  Future<void> _syncAvailabilityWithLocation() async {
-    final rider = _rider;
-    if (rider == null || !rider.isAvailable || _acting) return;
-    final permission = await Geolocator.checkPermission();
-    if (!await Geolocator.isLocationServiceEnabled() ||
-        permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      await _disableAvailability();
-    }
-  }
-
-  Future<void> _disableAvailability() async {
-    final rider = _rider;
-    if (rider == null || !rider.isAvailable || _acting) return;
-    setState(() => _acting = true);
-    try {
-      final updated = await ref
-          .read(ridersRepositoryProvider)
-          .setAvailability(false);
-      if (mounted) setState(() => _rider = updated);
-    } catch (_) {
-      // The next resume or service-status event retries synchronization.
-    } finally {
-      if (mounted) setState(() => _acting = false);
-    }
   }
 
   Future<void> _toggleAvailability(bool value) async {
-    if (_acting) return;
     if (value) {
-      final error = await _ensureLocationForAvailability();
-      if (error != null) {
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(error)));
-        }
-        return;
-      }
+      await goOnlineWithLocation(context, ref);
+      return;
     }
-    setState(() => _acting = true);
-    try {
-      final updated = await ref
-          .read(ridersRepositoryProvider)
-          .setAvailability(value);
-      if (mounted) setState(() => _rider = updated);
-    } catch (error) {
-      if (mounted) {
-        final message = error is ApiException
-            ? error.message
-            : 'Could not update availability.';
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
-      }
-    } finally {
-      if (mounted) setState(() => _acting = false);
+    final error = await ref.read(riderAvailabilityProvider.notifier).goOffline();
+    if (error != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final rider = _rider;
-    if (_loading || rider == null) {
+    final availability = ref.watch(riderAvailabilityProvider);
+    final rider = availability.rider;
+    if (rider == null) {
       return const SizedBox(
         height: 64,
         child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
@@ -204,7 +169,7 @@ class _RiderAvailabilityCardState extends ConsumerState<RiderAvailabilityCard>
                 Text(
                   online
                       ? 'Ready to receive new deliveries'
-                      : 'Go online to receive new deliveries',
+                      : 'Turn on location and go online to take jobs',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: context.colors.textMuted,
@@ -213,7 +178,7 @@ class _RiderAvailabilityCardState extends ConsumerState<RiderAvailabilityCard>
               ],
             ),
           ),
-          if (_acting)
+          if (availability.acting)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 12),
               child: SizedBox(

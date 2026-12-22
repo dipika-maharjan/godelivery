@@ -10,12 +10,14 @@ final placesRepositoryProvider = Provider<PlacesRepository>((ref) {
   return PlacesRepository(ref.watch(dioProvider));
 });
 
-/// Location switches + pickable list. Cached for the session; refresh with ref.invalidate.
-final publicPlacesProvider = FutureProvider<PublicPlaces>((ref) async {
+/// Location switches + pickable list for one leg (null: global switches,
+/// every place). Cached per leg for the session; refresh with
+/// `ref.invalidate(publicPlacesProvider)`.
+final publicPlacesProvider = FutureProvider.family<PublicPlaces, LocationLeg?>((ref, leg) async {
   try {
-    return await ref.watch(placesRepositoryProvider).publicPlaces();
+    return await ref.watch(placesRepositoryProvider).publicPlaces(leg: leg);
   } catch (_) {
-    return PublicPlaces.fallback;
+    return PublicPlaces.fallback.withLeg(leg);
   }
 });
 
@@ -42,9 +44,31 @@ class PlacesRepository {
     }
   }
 
-  Future<PublicPlaces> publicPlaces() => _run(() async {
-        final r = await _dio.get('/places/public');
+  Future<PublicPlaces> publicPlaces({LocationLeg? leg}) => _run(() async {
+        final r = await _dio.get('/places/public', queryParameters: {
+          if (leg != null) 'for': leg.query,
+        });
         return PublicPlaces.fromJson(r.data as Map<String, dynamic>);
+      });
+
+  /// Whether a place / landmark / point may be used for [leg]
+  /// (`POST /places/check`).
+  Future<LocationAvailability> checkAvailability({
+    required LocationLeg leg,
+    String? placeNodeId,
+    String? landmarkId,
+    double? latitude,
+    double? longitude,
+  }) =>
+      _run(() async {
+        final r = await _dio.post('/places/check', data: {
+          'leg': leg.json,
+          'placeNodeId': ?placeNodeId,
+          'landmarkId': ?landmarkId,
+          'latitude': ?latitude,
+          'longitude': ?longitude,
+        });
+        return LocationAvailability.fromJson(r.data as Map<String, dynamic>);
       });
 
   Future<PlacesAdmin> overview() => _run(() async {
@@ -106,8 +130,10 @@ class PlacesRepository {
       });
 
   /// Listed landmarks near a place node (its sub-places and parents too) or,
-  /// without a node, near [lat]/[lng].
+  /// without a node, near [lat]/[lng]. With [leg], only landmarks offered
+  /// for that leg.
   Future<List<Landmark>> searchLandmarks({
+    LocationLeg? leg,
     String? nodeId,
     String? q,
     String? type,
@@ -117,6 +143,7 @@ class PlacesRepository {
   }) =>
       _run(() async {
         final r = await _dio.get('/places/landmarks/search', queryParameters: {
+          if (leg != null) 'for': leg.query,
           if (nodeId != null) 'nodeId': nodeId,
           if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
           if (type != null) 'type': type,

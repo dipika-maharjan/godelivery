@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../core/theme/app_theme.dart';
 import '../data/places_repository.dart';
 import '../models/landmark.dart';
+import '../models/place.dart';
 
 /// What the landmark box holds: free text, plus [id] when the text came
 /// from a listed landmark (send `landmarkId`), or null for a typed-in one
@@ -24,14 +25,16 @@ class LandmarkValue {
 
 /// Searchable landmark input (`GET /places/landmarks/search`). Searches the
 /// selected place [nodeId] (any level) or, without one, around
-/// [latitude]/[longitude]. Picking a result calls [onPicked] too, so the
-/// caller can move the pin there.
+/// [latitude]/[longitude]. With [leg], only landmarks offered for that leg
+/// are suggested. Picking a result calls [onPicked] too, so the caller can
+/// move the pin there.
 class LandmarkField extends ConsumerStatefulWidget {
   const LandmarkField({
     super.key,
     required this.value,
     required this.onChanged,
     this.onPicked,
+    this.leg,
     this.nodeId,
     this.latitude,
     this.longitude,
@@ -42,6 +45,7 @@ class LandmarkField extends ConsumerStatefulWidget {
   final LandmarkValue value;
   final ValueChanged<LandmarkValue> onChanged;
   final ValueChanged<Landmark>? onPicked;
+  final LocationLeg? leg;
   final String? nodeId;
   final double? latitude;
   final double? longitude;
@@ -110,6 +114,7 @@ class _LandmarkFieldState extends ConsumerState<LandmarkField> {
       final results = await ref
           .read(placesRepositoryProvider)
           .searchLandmarks(
+            leg: widget.leg,
             nodeId: widget.nodeId,
             q: text,
             lat: widget.nodeId == null ? widget.latitude : null,

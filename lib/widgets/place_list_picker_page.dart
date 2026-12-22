@@ -11,6 +11,8 @@ import 'primary_button.dart';
 /// Pick a location from the admin's list: one dropdown per level
 /// (Zone → Area → …), the searchable landmark box, then an optional
 /// fine-tune of the pin on a map (starts at the place's coordinates).
+/// [places] loaded for a leg (`places.leg`) only hold what that leg offers;
+/// the pick is then also checked with `POST /places/check`.
 class PlaceListPickerPage extends StatefulWidget {
   const PlaceListPickerPage({
     super.key,
@@ -39,10 +41,21 @@ class _PlaceListPickerPageState extends State<PlaceListPickerPage> {
   LandmarkValue _landmark = LandmarkValue.empty;
   String? _leafId;
 
+  /// Place the picked listed landmark hangs off (unknown for a saved
+  /// address opened again).
+  String? _landmarkNodeId;
+
   /// Pin chosen on the map (fine-tune) or from a picked landmark; null means
   /// "use the place's own coordinates".
   ({double lat, double lng})? _pin;
   bool _pinFromUser = false;
+
+  /// Why the leg can't use the current pick (server text), if so.
+  String? _legWarning;
+  int _legSeq = 0;
+  bool _confirming = false;
+
+  LocationLeg? get _leg => widget.places.leg;
 
   bool get _showLandmark => widget.askLandmark && widget.places.landmarkEnabled;
 
@@ -57,6 +70,27 @@ class _PlaceListPickerPageState extends State<PlaceListPickerPage> {
       _pinFromUser = true;
     }
     _landmark = LandmarkValue(text: initial?.landmark ?? '', id: initial?.landmarkId);
+    if (_leafId != null) WidgetsBinding.instance.addPostFrameCallback((_) => _refreshLegCheck());
+  }
+
+  /// Checks the current pick against the leg and shows why not.
+  Future<void> _refreshLegCheck() async {
+    final current = _current();
+    if (_leg == null || current == null) {
+      if (_legWarning != null) setState(() => _legWarning = null);
+      return;
+    }
+    final seq = ++_legSeq;
+    final reason = await locationLegRefusal(
+      context,
+      _leg,
+      placeNodeId: current.placeNodeId,
+      landmarkId: current.landmarkId,
+      latitude: current.latitude,
+      longitude: current.longitude,
+    );
+    if (!mounted || seq != _legSeq) return;
+    setState(() => _legWarning = reason);
   }
 
   List<PublicPlace> _path(String? id) {
@@ -81,18 +115,54 @@ class _PlaceListPickerPageState extends State<PlaceListPickerPage> {
     return null;
   }
 
+  /// True when [a] is [b] or one of its parents.
+  bool _isAncestorOrSelf(String a, String b) => _path(b).any((n) => n.id == a);
+
+  /// Whether a landmark on [nodeId] still fits the place [leafId]: on its
+  /// path (a parent's landmark) or somewhere below it.
+  bool _landmarkFits(String? nodeId, String? leafId) {
+    if (nodeId == null || leafId == null) return true;
+    return _isAncestorOrSelf(nodeId, leafId) || _isAncestorOrSelf(leafId, nodeId);
+  }
+
   void _selectLevel(String? id) {
     setState(() {
+      final before = _leafId;
       _leafId = id;
       // A different place: its own coordinates apply again.
       _pin = null;
       _pinFromUser = false;
+      // A listed landmark that belongs elsewhere no longer applies.
+      if (_landmark.id != null && id != before) {
+        final keep = _landmarkNodeId != null && _landmarkFits(_landmarkNodeId, id);
+        if (!keep) {
+          _landmark = LandmarkValue.empty;
+          _landmarkNodeId = null;
+        }
+      }
     });
+    _refreshLegCheck();
   }
 
   void _onLandmarkPicked(Landmark l) {
-    if (_pinFromUser || l.latitude == null || l.longitude == null) return;
-    setState(() => _pin = (lat: l.latitude!, lng: l.longitude!));
+    setState(() {
+      _landmarkNodeId = l.placeNodeId;
+      // Fill Zone → Area → … from the landmark's place, unless the current
+      // pick is already deeper on the same branch.
+      final node = l.placeNodeId;
+      if (node != null && _byId.containsKey(node)) {
+        final current = _leafId;
+        final deeperAlready = current != null && _isAncestorOrSelf(node, current);
+        if (!deeperAlready && current != node) {
+          _leafId = node;
+          if (!_pinFromUser) _pin = null;
+        }
+      }
+      if (!_pinFromUser && l.latitude != null && l.longitude != null) {
+        _pin = (lat: l.latitude!, lng: l.longitude!);
+      }
+    });
+    _refreshLegCheck();
   }
 
   PickedLocation? _current() {
@@ -114,15 +184,17 @@ class _PlaceListPickerPageState extends State<PlaceListPickerPage> {
   Future<void> _fineTune() async {
     final current = _current();
     if (current == null) return;
-    final adjusted = await LocationPicker.adjustPin(context, current);
+    final adjusted = await LocationPicker.adjustPin(context, current, leg: _leg);
     if (adjusted == null || !mounted) return;
     setState(() {
       _pin = (lat: adjusted.latitude, lng: adjusted.longitude);
       _pinFromUser = true;
     });
+    _refreshLegCheck();
   }
 
-  void _confirm() {
+  Future<void> _confirm() async {
+    if (_confirming) return;
     final missing = _missingLevel;
     if (missing != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Select a ${missing.toLowerCase()}.')));
@@ -132,7 +204,28 @@ class _PlaceListPickerPageState extends State<PlaceListPickerPage> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter the nearest landmark.')));
       return;
     }
-    Navigator.of(context).pop(_current());
+    final current = _current();
+    if (_leg != null && current != null) {
+      setState(() => _confirming = true);
+      final reason = await locationLegRefusal(
+        context,
+        _leg,
+        placeNodeId: current.placeNodeId,
+        landmarkId: current.landmarkId,
+        latitude: current.latitude,
+        longitude: current.longitude,
+      );
+      if (!mounted) return;
+      setState(() {
+        _confirming = false;
+        _legWarning = reason;
+      });
+      if (reason != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
+        return;
+      }
+    }
+    Navigator.of(context).pop(current);
   }
 
   @override
@@ -149,7 +242,8 @@ class _PlaceListPickerPageState extends State<PlaceListPickerPage> {
         Padding(
           padding: const EdgeInsets.only(bottom: 14),
           child: DropdownButtonFormField<String>(
-            key: ValueKey('level-$depth-$parent'),
+            // Selected id in the key: a landmark pick refills the levels.
+            key: ValueKey('level-$depth-$parent-$selected'),
             initialValue: selected,
             isExpanded: true,
             decoration: InputDecoration(
@@ -181,10 +275,16 @@ class _PlaceListPickerPageState extends State<PlaceListPickerPage> {
             if (_showLandmark) ...[
               LandmarkField(
                 // Search follows the deepest selected level.
+                leg: _leg,
                 nodeId: _leafId,
                 value: _landmark,
                 isRequired: widget.places.landmarkRequired,
-                onChanged: (v) => setState(() => _landmark = v),
+                onChanged: (v) {
+                  final hadId = _landmark.id != null;
+                  setState(() => _landmark = v);
+                  // A listed landmark dropped: its refusal may no longer apply.
+                  if (hadId && v.id == null && _legWarning != null) _refreshLegCheck();
+                },
                 onPicked: _onLandmarkPicked,
               ),
               const SizedBox(height: 14),
@@ -207,8 +307,16 @@ class _PlaceListPickerPageState extends State<PlaceListPickerPage> {
                 label: Text(_pinFromUser ? 'Pin adjusted · adjust again' : 'Fine-tune pin on map'),
               ),
             ],
+            if (_legWarning != null) ...[
+              const SizedBox(height: 12),
+              Text(_legWarning!, style: const TextStyle(color: AppColors.danger, fontSize: 13)),
+            ],
             const SizedBox(height: 20),
-            PrimaryButton(label: 'Use this location', enabled: _leafId != null, onPressed: _confirm),
+            PrimaryButton(
+              label: 'Use this location',
+              enabled: _leafId != null && !_confirming && _legWarning == null,
+              onPressed: _confirm,
+            ),
           ],
         ),
       ),

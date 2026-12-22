@@ -78,6 +78,25 @@ class ShiftLiveLocationController extends Notifier<ShiftLiveLocationState> {
     }
   }
 
+  /// Re-reads `liveLocationOn` from the server and follows it. The backend
+  /// switches it on whenever an admin assigns this rider or approves their
+  /// claim, so this is called after assignment pushes / when the assigned
+  /// list gains a job — pinging then starts without the rider touching the
+  /// toggle (prompting for location permission if it hasn't been given).
+  Future<void> resync() async {
+    try {
+      final me = await ref.read(riderSelfRepositoryProvider).me();
+      state = state.copyWith(on: me.liveLocationOn, restored: true);
+      if (!me.liveLocationOn) {
+        _stopTimer();
+      } else if (_timer == null && await _ensurePermission() == null) {
+        _startTimer();
+      }
+    } catch (_) {
+      // Keep the current state; the next push or resume tries again.
+    }
+  }
+
   /// Returns an error message to show, or null on success.
   Future<String?> setOn(bool on) async {
     if (state.busy) return null;

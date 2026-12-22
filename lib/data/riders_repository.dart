@@ -41,11 +41,24 @@ class RidersRepository {
     }
   }
 
-  Future<Rider> setAvailability(bool isAvailable) async {
+  /// Goes online/offline. Going online requires the phone's current
+  /// position — the API answers 400 ("Turn on your phone location to go
+  /// online") without [latitude]/[longitude].
+  Future<Rider> setAvailability(
+    bool isAvailable, {
+    double? latitude,
+    double? longitude,
+    double? accuracyMeters,
+  }) async {
     try {
       final response = await _dio.post(
         '/riders/me/availability',
-        data: {'isAvailable': isAvailable},
+        data: {
+          'isAvailable': isAvailable,
+          'latitude': ?latitude,
+          'longitude': ?longitude,
+          'accuracyMeters': ?accuracyMeters,
+        },
       );
       return Rider.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {

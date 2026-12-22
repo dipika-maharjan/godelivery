@@ -7,7 +7,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/notifications/push_notifications_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/floating_nav.dart';
+import '../../data/rider_self_repository.dart';
+import '../../models/order.dart';
 import '../../providers/notifications_provider.dart';
+import '../../providers/rider_availability_provider.dart';
+import '../../providers/rider_jobs_provider.dart';
 import 'deliveries/my_deliveries_page.dart';
 import 'earnings/rider_earnings_page.dart';
 import 'jobs/available_jobs_page.dart';
@@ -36,7 +40,26 @@ class _RiderShellState extends ConsumerState<RiderShell> {
       ref.read(pushNotificationsServiceProvider).initialize();
       // Resume the shift-wide live location if it was left on.
       ref.read(shiftLiveLocationProvider.notifier).restore();
+      // Load online status up front so going offline when location is
+      // switched off works from any tab, not just Jobs.
+      ref.read(riderAvailabilityProvider.notifier).load();
     });
+  }
+
+  /// A newly assigned job means the backend has just switched this rider's
+  /// live location on — follow it so sharing starts by itself.
+  void _onAssignedOrdersChanged(
+    AsyncValue<List<Order>>? previous,
+    AsyncValue<List<Order>> next,
+  ) {
+    final before = previous?.valueOrNull;
+    final after = next.valueOrNull;
+    if (before == null || after == null) return;
+    final beforeIds = before.map((o) => o.id).toSet();
+    if (after.any((o) => !beforeIds.contains(o.id))) {
+      ref.invalidate(riderSelfProvider);
+      ref.read(shiftLiveLocationProvider.notifier).resync();
+    }
   }
 
   @override
@@ -57,6 +80,14 @@ class _RiderShellState extends ConsumerState<RiderShell> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(riderAssignedOrdersProvider, _onAssignedOrdersChanged);
+    ref.listen(riderAvailabilityProvider.select((s) => s.noticeId), (_, _) {
+      final notice = ref.read(riderAvailabilityProvider).notice;
+      if (notice == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(notice), duration: const Duration(seconds: 6)),
+      );
+    });
     return Scaffold(
       body: Stack(
         children: [

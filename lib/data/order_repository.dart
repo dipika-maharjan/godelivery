@@ -61,6 +61,10 @@ class PackageDraft {
   };
 }
 
+/// [ApiException.code] the API returns (409) when an admin assigns a rider
+/// who is offline without `force: true`.
+const riderOfflineErrorCode = 'RIDER_OFFLINE';
+
 final orderRepositoryProvider = Provider<OrderRepository>((ref) {
   return OrderRepository(ref.watch(dioProvider));
 });
@@ -302,11 +306,18 @@ class OrderRepository {
 
   /// Directly assigns a rider to the pickup leg, bypassing self-claim
   /// approval (admin).
-  Future<Order> assignPickupRider(String id, String riderId) async {
+  ///
+  /// Throws an [ApiException] with code [riderOfflineErrorCode] (409) when
+  /// the rider is offline, unless [force] is true.
+  Future<Order> assignPickupRider(
+    String id,
+    String riderId, {
+    bool force = false,
+  }) async {
     try {
       final response = await _dio.post(
         '/orders/$id/assign-pickup',
-        data: {'riderId': riderId},
+        data: {'riderId': riderId, if (force) 'force': true},
       );
       return Order.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {
@@ -316,11 +327,18 @@ class OrderRepository {
 
   /// Directly assigns a rider to the delivery leg, bypassing self-claim
   /// approval (admin). Only possible once the order is AT_WAREHOUSE.
-  Future<Order> assignDeliveryRider(String id, String riderId) async {
+  ///
+  /// Throws an [ApiException] with code [riderOfflineErrorCode] (409) when
+  /// the rider is offline, unless [force] is true.
+  Future<Order> assignDeliveryRider(
+    String id,
+    String riderId, {
+    bool force = false,
+  }) async {
     try {
       final response = await _dio.post(
         '/orders/$id/assign-delivery',
-        data: {'riderId': riderId},
+        data: {'riderId': riderId, if (force) 'force': true},
       );
       return Order.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {

@@ -13,6 +13,7 @@ import '../../widgets/city_province_fields.dart';
 import '../../widgets/landmark_field.dart';
 import '../../widgets/location_picker.dart';
 import '../../widgets/primary_button.dart';
+import '../../models/place.dart';
 
 /// Add or edit a saved pickup address (`POST`/`PATCH /locations`).
 class SavedAddressFormPage extends ConsumerStatefulWidget {
@@ -73,6 +74,7 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
     final picked = await LocationPicker.pickLocation(
       context,
       initialLocation: _pickedLocation,
+      leg: LocationLeg.pickup,
     );
     if (picked != null) {
       setState(() {
@@ -205,6 +207,7 @@ class _SavedAddressFormPageState extends ConsumerState<SavedAddressFormPage> {
             ),
             const SizedBox(height: 16),
             LandmarkField(
+              leg: LocationLeg.pickup,
               value: _landmark,
               nodeId: _pickedLocation?.placeNodeId,
               latitude: _pickedLocation?.latitude,

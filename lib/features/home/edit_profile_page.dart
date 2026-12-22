@@ -13,6 +13,7 @@ import '../../widgets/app_text_field.dart';
 import '../../widgets/city_province_fields.dart';
 import '../../widgets/location_picker.dart';
 import '../../widgets/primary_button.dart';
+import '../../models/place.dart';
 
 /// Lets the signed-in user update their profile / shop details, via
 /// `PATCH /users/me` (`UpdateProfileDto`).
@@ -69,6 +70,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     final picked = await LocationPicker.pickLocation(
       context,
       initialLocation: _pickedLocation,
+      leg: LocationLeg.pickup,
     );
     if (picked != null) {
       setState(() => _pickedLocation = picked);

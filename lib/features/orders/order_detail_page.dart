@@ -26,6 +26,7 @@ import '../payments/payment_qr_sheet.dart';
 import 'payment_proofs.dart';
 import 'rate_rider_card.dart';
 import '../../core/utils/date_format.dart';
+import '../../models/place.dart';
 
 const _trackingWebBaseUrl = 'https://godelivery.godokan.com/track';
 
@@ -170,6 +171,7 @@ class _OrderDetailBodyState extends ConsumerState<_OrderDetailBody> {
         landmarkId: current.landmarkId,
         name: current.label,
       ),
+      leg: LocationLeg.pickup,
     );
     if (picked == null || !mounted) return;
 

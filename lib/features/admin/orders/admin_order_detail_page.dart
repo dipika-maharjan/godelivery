@@ -82,24 +82,77 @@ class _AdminOrderDetailBodyState extends ConsumerState<_AdminOrderDetailBody> {
     }
   }
 
-  Future<void> _assignPickup() async {
-    final riderId = await showModalBottomSheet<String>(
+  Future<void> _assignPickup() => _assignRider(pickup: true);
+
+  Future<void> _assignDelivery() => _assignRider(pickup: false);
+
+  /// Picks a rider and assigns them to a leg. An offline rider won't see
+  /// the job until they go online, so the admin confirms first — both when
+  /// the list already shows them offline and when the API answers 409
+  /// RIDER_OFFLINE (they went offline after the list loaded); confirming
+  /// resends with `force: true`.
+  Future<void> _assignRider({required bool pickup}) async {
+    if (_acting) return;
+    final rider = await showModalBottomSheet<Rider>(
       context: context,
       isScrollControlled: true,
       builder: (_) => const _RiderPickerSheet(),
     );
-    if (riderId == null) return;
-    await _run((repo) => repo.assignPickupRider(widget.order.id, riderId), 'Pickup rider assigned.');
+    if (rider == null || !mounted) return;
+
+    var force = false;
+    if (!rider.isAvailable) {
+      force = await _confirmAssignOffline(rider.name);
+      if (!force) return;
+    }
+
+    final successMessage = pickup ? 'Pickup rider assigned.' : 'Delivery rider assigned.';
+    Future<Order> assign(OrderRepository repo, bool force) => pickup
+        ? repo.assignPickupRider(widget.order.id, rider.id, force: force)
+        : repo.assignDeliveryRider(widget.order.id, rider.id, force: force);
+
+    setState(() => _acting = true);
+    try {
+      final repo = ref.read(orderRepositoryProvider);
+      try {
+        await assign(repo, force);
+      } on ApiException catch (e) {
+        if (force || e.code != riderOfflineErrorCode) rethrow;
+        if (!mounted) return;
+        final confirmed = await _confirmAssignOffline(rider.name);
+        if (!confirmed) return;
+        await assign(repo, true);
+      }
+      ref.invalidate(orderDetailProvider(widget.order.id));
+      ref.invalidate(adminOrdersProvider);
+      ref.invalidate(adminRidersProvider);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(successMessage)));
+    } catch (e) {
+      final message = e is ApiException ? e.message : 'Something went wrong.';
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _acting = false);
+    }
   }
 
-  Future<void> _assignDelivery() async {
-    final riderId = await showModalBottomSheet<String>(
+  Future<bool> _confirmAssignOffline(String riderName) async {
+    final confirmed = await showDialog<bool>(
       context: context,
-      isScrollControlled: true,
-      builder: (_) => const _RiderPickerSheet(),
+      builder: (context) => AlertDialog(
+        title: const Text('Rider is offline'),
+        content: Text(
+          '$riderName is offline. Do you still want to assign them? '
+          "They won't see the job until they go online.",
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Assign anyway')),
+        ],
+      ),
     );
-    if (riderId == null) return;
-    await _run((repo) => repo.assignDeliveryRider(widget.order.id, riderId), 'Delivery rider assigned.');
+    return confirmed == true;
   }
 
   Future<void> _updateStatus() async {
@@ -426,7 +479,7 @@ class _RiderPickerSheetState extends ConsumerState<_RiderPickerSheet> {
                         ),
                         title: Text(rider.name),
                         subtitle: Text('${vehicleTypeLabel(rider.vehicleType)} · ${rider.phoneNumber}'),
-                        onTap: () => Navigator.of(context).pop(rider.id),
+                        onTap: () => Navigator.of(context).pop(rider),
                       );
                     },
                   );

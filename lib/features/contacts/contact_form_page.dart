@@ -9,6 +9,7 @@ import '../../widgets/app_text_field.dart';
 import '../../widgets/location_picker.dart';
 import '../../widgets/primary_button.dart';
 import 'contact_utils.dart';
+import '../../models/place.dart';
 
 /// Add or edit a saved contact. Pops with the saved [Contact].
 class ContactFormPage extends ConsumerStatefulWidget {
@@ -55,7 +56,11 @@ class _ContactFormPageState extends ConsumerState<ContactFormPage> {
   }
 
   Future<void> _pickLocation() async {
-    final picked = await LocationPicker.pickLocation(context, initialLocation: _location);
+    final picked = await LocationPicker.pickLocation(
+      context,
+      initialLocation: _location,
+      leg: LocationLeg.delivery,
+    );
     if (picked != null) setState(() => _location = picked);
   }
 

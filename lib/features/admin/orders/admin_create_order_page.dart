@@ -22,6 +22,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../widgets/app_text_field.dart';
 import '../../../widgets/location_picker.dart';
 import '../../../widgets/primary_button.dart';
+import '../../../models/place.dart';
 
 class AdminCreateOrderPage extends ConsumerStatefulWidget {
   const AdminCreateOrderPage({super.key});
@@ -166,7 +167,12 @@ class _AdminCreateOrderPageState extends ConsumerState<AdminCreateOrderPage> {
   String _time(TimeOfDay value) => '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
 
   Future<void> _pickLocation({required bool pickup}) async {
-    final result = await LocationPicker.pickLocation(context, initialLocation: pickup ? _pickup : _delivery, allowAll: true);
+    final result = await LocationPicker.pickLocation(
+      context,
+      initialLocation: pickup ? _pickup : _delivery,
+      allowAll: true,
+      leg: pickup ? LocationLeg.pickup : LocationLeg.delivery,
+    );
     if (result == null || !mounted) return;
     final fromList = result.placeNodeId != null;
     setState(() {

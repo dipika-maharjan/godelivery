@@ -1,3 +1,40 @@
+/// Which end of a shipment a location is for. Admins can switch places,
+/// levels, landmarks, zones and the ways of entering an address on or off
+/// per leg.
+enum LocationLeg {
+  pickup('pickup', 'PICKUP'),
+  delivery('delivery', 'DELIVERY');
+
+  const LocationLeg(this.query, this.json);
+
+  /// `?for=` value.
+  final String query;
+
+  /// Body value (`POST /places/check`).
+  final String json;
+
+  static LocationLeg? fromJson(Object? v) => switch (v) {
+        'PICKUP' => LocationLeg.pickup,
+        'DELIVERY' => LocationLeg.delivery,
+        _ => null,
+      };
+}
+
+/// `POST /places/check` answer. [reason] is ready to show the customer.
+class LocationAvailability {
+  const LocationAvailability({required this.available, this.reason, this.zoneId});
+
+  factory LocationAvailability.fromJson(Map<String, dynamic> json) => LocationAvailability(
+        available: json['available'] as bool? ?? true,
+        reason: json['reason'] as String?,
+        zoneId: json['zoneId'] as String?,
+      );
+
+  final bool available;
+  final String? reason;
+  final String? zoneId;
+}
+
 /// Admin-built location list ("pick from list"), see `GET /places/public`.
 class PlaceLevel {
   const PlaceLevel({
@@ -5,6 +42,8 @@ class PlaceLevel {
     required this.name,
     required this.isVisible,
     required this.isRequired,
+    this.pickupEnabled = true,
+    this.deliveryEnabled = true,
   });
 
   factory PlaceLevel.fromJson(Map<String, dynamic> json) => PlaceLevel(
@@ -12,6 +51,8 @@ class PlaceLevel {
         name: json['name'] as String,
         isVisible: json['isVisible'] as bool? ?? true,
         isRequired: json['isRequired'] as bool? ?? false,
+        pickupEnabled: json['pickupEnabled'] as bool? ?? true,
+        deliveryEnabled: json['deliveryEnabled'] as bool? ?? true,
       );
 
   final int depth;
@@ -19,18 +60,35 @@ class PlaceLevel {
   final bool isVisible;
   final bool isRequired;
 
-  PlaceLevel copyWith({String? name, bool? isVisible, bool? isRequired, int? depth}) => PlaceLevel(
+  /// Offered when picking a pickup / delivery location.
+  final bool pickupEnabled;
+  final bool deliveryEnabled;
+
+  PlaceLevel copyWith({
+    String? name,
+    bool? isVisible,
+    bool? isRequired,
+    int? depth,
+    bool? pickupEnabled,
+    bool? deliveryEnabled,
+  }) =>
+      PlaceLevel(
         depth: depth ?? this.depth,
         name: name ?? this.name,
         isVisible: isVisible ?? this.isVisible,
         isRequired: isRequired ?? this.isRequired,
+        pickupEnabled: pickupEnabled ?? this.pickupEnabled,
+        deliveryEnabled: deliveryEnabled ?? this.deliveryEnabled,
       );
 
+  // The leg switches go back too: the server defaults missing ones to on.
   Map<String, dynamic> toJson() => {
         'depth': depth,
         'name': name,
         'isVisible': isVisible,
         'isRequired': isRequired,
+        'pickupEnabled': pickupEnabled,
+        'deliveryEnabled': deliveryEnabled,
       };
 }
 
@@ -49,6 +107,8 @@ class PublicPlace {
     required this.name,
     required this.latitude,
     required this.longitude,
+    this.pickupEnabled = true,
+    this.deliveryEnabled = true,
   });
 
   factory PublicPlace.fromJson(Map<String, dynamic> json) => PublicPlace(
@@ -58,6 +118,8 @@ class PublicPlace {
         name: json['name'] as String,
         latitude: (json['latitude'] as num).toDouble(),
         longitude: (json['longitude'] as num).toDouble(),
+        pickupEnabled: json['pickupEnabled'] as bool? ?? true,
+        deliveryEnabled: json['deliveryEnabled'] as bool? ?? true,
       );
 
   final String id;
@@ -66,11 +128,19 @@ class PublicPlace {
   final String name;
   final double latitude;
   final double longitude;
+
+  /// Pickable for that leg (own and parents switched on, level offered).
+  final bool pickupEnabled;
+  final bool deliveryEnabled;
 }
 
+/// `GET /places/public[?for=leg]`. With a leg, the switches are that leg's
+/// and [levels] / [nodes] only hold what is offered for it.
 class PublicPlaces {
   const PublicPlaces({
+    this.leg,
     required this.mapEnabled,
+    this.manualEnabled = false,
     required this.listEnabled,
     required this.landmarkEnabled,
     required this.landmarkRequired,
@@ -81,7 +151,9 @@ class PublicPlaces {
   factory PublicPlaces.fromJson(Map<String, dynamic> json) {
     final s = json['settings'] as Map<String, dynamic>;
     return PublicPlaces(
+      leg: LocationLeg.fromJson(json['leg']),
       mapEnabled: s['mapEnabled'] as bool,
+      manualEnabled: s['manualEnabled'] as bool? ?? false,
       listEnabled: s['listEnabled'] as bool,
       landmarkEnabled: s['landmarkEnabled'] as bool,
       landmarkRequired: s['landmarkRequired'] as bool,
@@ -100,12 +172,33 @@ class PublicPlaces {
     nodes: [],
   );
 
+  /// Leg the list was filtered for (null: global switches, every place).
+  final LocationLeg? leg;
+
+  /// Drop a pin on the map.
   final bool mapEnabled;
+
+  /// Type the address by hand, with GPS for the coordinates.
+  final bool manualEnabled;
+
+  /// Pick from the admin's place list.
   final bool listEnabled;
   final bool landmarkEnabled;
   final bool landmarkRequired;
   final List<PlaceLevel> levels;
   final List<PublicPlace> nodes;
+
+  /// Same switches and list, for [leg] (the fallback has none of its own).
+  PublicPlaces withLeg(LocationLeg? leg) => PublicPlaces(
+        leg: leg,
+        mapEnabled: mapEnabled,
+        manualEnabled: manualEnabled,
+        listEnabled: listEnabled,
+        landmarkEnabled: landmarkEnabled,
+        landmarkRequired: landmarkRequired,
+        levels: levels,
+        nodes: nodes,
+      );
 }
 
 /// Admin view of one place (row in the list editor).

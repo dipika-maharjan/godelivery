@@ -79,7 +79,7 @@ class _AddLandmarkPageState extends ConsumerState<AddLandmarkPage> {
   Future<void> _pickPlace() async {
     PublicPlaces places;
     try {
-      places = await ref.read(publicPlacesProvider.future);
+      places = await ref.read(publicPlacesProvider(null).future);
     } catch (_) {
       places = PublicPlaces.fallback;
     }

@@ -63,6 +63,34 @@ const _outOfAreaMessage =
     'GoDelivery only serves the Kathmandu valley right now. Please pick a '
     'location within Kathmandu, Lalitpur, or Bhaktapur.';
 
+/// Why [leg] can't use this place / landmark / point (server text, ready
+/// for the customer), or null when it can. Also null without a leg or when
+/// the check can't run: the server checks again when the location is saved.
+Future<String?> locationLegRefusal(
+  BuildContext context,
+  LocationLeg? leg, {
+  String? placeNodeId,
+  String? landmarkId,
+  double? latitude,
+  double? longitude,
+}) async {
+  if (leg == null) return null;
+  try {
+    final repo = ProviderScope.containerOf(context, listen: false).read(placesRepositoryProvider);
+    final result = await repo.checkAvailability(
+      leg: leg,
+      placeNodeId: placeNodeId,
+      landmarkId: landmarkId,
+      latitude: latitude,
+      longitude: longitude,
+    );
+    if (result.available) return null;
+    return result.reason ?? 'This location is not available for ${leg.query}.';
+  } catch (_) {
+    return null;
+  }
+}
+
 /// How the map picker behaves.
 class _MapPickerOptions {
   const _MapPickerOptions({
@@ -70,11 +98,16 @@ class _MapPickerOptions {
     this.askLandmark = false,
     this.landmarkRequired = false,
     this.fineTune = false,
+    this.leg,
   });
 
   final String title;
   final bool askLandmark;
   final bool landmarkRequired;
+
+  /// Pickup or delivery: landmark search and the availability check follow
+  /// it. Null (admin / rider screens) skips the check.
+  final LocationLeg? leg;
 
   /// Adjusting the pin of a list-picked place: keeps the address (place
   /// path), place node and landmark; only the coordinates change.
@@ -86,25 +119,30 @@ class _MapPickerOptions {
 class LocationPicker {
   LocationPicker._();
 
-  /// Offers the admin's place list and/or the map, following the location
-  /// settings (`allowAll` — admin screens — always offers both).
+  /// Offers the admin's place list, the map and/or typing the address,
+  /// following the location settings for [leg] (`allowAll` — admin screens —
+  /// always offers list and map). With a [leg] only the places, levels and
+  /// landmarks offered for it are shown and the pick is checked against it.
   static Future<PickedLocation?> pickLocation(
     BuildContext context, {
     PickedLocation? initialLocation,
     bool allowAll = false,
     bool askLandmark = true,
+    LocationLeg? leg,
   }) async {
-    PublicPlaces places = PublicPlaces.fallback;
+    PublicPlaces places = PublicPlaces.fallback.withLeg(leg);
     try {
       final container = ProviderScope.containerOf(context, listen: false);
-      places = await container.read(publicPlacesProvider.future);
+      places = await container.read(publicPlacesProvider(leg).future);
     } catch (_) {}
     if (!context.mounted) return null;
     final listOn = places.nodes.isNotEmpty && (places.listEnabled || allowAll);
-    final mapOn = allowAll || places.mapEnabled || !listOn;
+    final manualOn = !allowAll && places.manualEnabled;
+    final mapOn = allowAll || places.mapEnabled || (!listOn && !manualOn);
+    final modes = [if (listOn) 'list', if (mapOn) 'map', if (manualOn) 'manual'];
 
-    var useList = listOn && !mapOn;
-    if (listOn && mapOn) {
+    var mode = modes.first;
+    if (modes.length > 1) {
       final choice = await showModalBottomSheet<String>(
         context: context,
         showDragHandle: true,
@@ -112,27 +150,48 @@ class LocationPicker {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(
-                leading: const Icon(LucideIcons.listTree),
-                title: const Text('Choose from list'),
-                subtitle: const Text('Pick your area, then fine-tune the pin'),
-                onTap: () => Navigator.of(context).pop('list'),
-              ),
-              ListTile(
-                leading: const Icon(LucideIcons.mapPin),
-                title: const Text('Pick on map'),
-                subtitle: const Text('Move the map under the pin to the exact spot'),
-                onTap: () => Navigator.of(context).pop('map'),
-              ),
+              if (listOn)
+                ListTile(
+                  leading: const Icon(LucideIcons.listTree),
+                  title: const Text('Choose from list'),
+                  subtitle: const Text('Pick your area, then fine-tune the pin'),
+                  onTap: () => Navigator.of(context).pop('list'),
+                ),
+              if (mapOn)
+                ListTile(
+                  leading: const Icon(LucideIcons.mapPin),
+                  title: const Text('Pick on map'),
+                  subtitle: const Text('Move the map under the pin to the exact spot'),
+                  onTap: () => Navigator.of(context).pop('map'),
+                ),
+              if (manualOn)
+                ListTile(
+                  leading: const Icon(LucideIcons.keyboard),
+                  title: const Text('Type the address'),
+                  subtitle: const Text('Enter it by hand; your GPS marks the spot'),
+                  onTap: () => Navigator.of(context).pop('manual'),
+                ),
               const SizedBox(height: 8),
             ],
           ),
         ),
       );
       if (choice == null || !context.mounted) return null;
-      useList = choice == 'list';
+      mode = choice;
     }
-    if (useList) {
+    final options = _MapPickerOptions(
+      askLandmark: askLandmark && places.landmarkEnabled,
+      landmarkRequired: places.landmarkEnabled && places.landmarkRequired,
+      leg: leg,
+    );
+    if (mode == 'manual') {
+      return Navigator.of(context).push<PickedLocation>(
+        MaterialPageRoute(
+          builder: (_) => _ManualLocationPage(initialLocation: initialLocation, options: options),
+        ),
+      );
+    }
+    if (mode == 'list') {
       return Navigator.of(context).push<PickedLocation>(
         MaterialPageRoute(
           builder: (_) => PlaceListPickerPage(
@@ -143,26 +202,21 @@ class LocationPicker {
         ),
       );
     }
-    return _pickOnMap(
-      context,
-      initialLocation,
-      _MapPickerOptions(
-        askLandmark: askLandmark && places.landmarkEnabled,
-        landmarkRequired: places.landmarkEnabled && places.landmarkRequired,
-      ),
-    );
+    return _pickOnMap(context, initialLocation, options);
   }
 
   /// Map only, starting at [initial]: lets the user drag the map under the
   /// pin to correct the exact spot. Keeps the address, place node and
-  /// landmark of [initial] — only the coordinates change.
+  /// landmark of [initial] — only the coordinates change. With a [leg] the
+  /// new spot is checked against it.
   static Future<PickedLocation?> adjustPin(
     BuildContext context,
-    PickedLocation initial,
-  ) => _pickOnMap(
+    PickedLocation initial, {
+    LocationLeg? leg,
+  }) => _pickOnMap(
     context,
     initial,
-    const _MapPickerOptions(title: 'Adjust pin', fineTune: true),
+    _MapPickerOptions(title: 'Adjust pin', fineTune: true, leg: leg),
   );
 
   static Future<PickedLocation?> _pickOnMap(
@@ -304,6 +358,11 @@ abstract class _CenterPinPickerState<T extends StatefulWidget> extends State<T> 
   int _geocodeSeq = 0;
   bool _skipNextGeocode = false;
 
+  /// Why the leg can't use the spot under the pin (server text), if so.
+  String? legWarning;
+  int _legSeq = 0;
+  bool confirming = false;
+
   bool get insideArea => NepalGeo.isWithinKathmanduValley(selectedLat, selectedLng);
 
   /// Moves the map so its centre is at the given point.
@@ -353,6 +412,7 @@ abstract class _CenterPinPickerState<T extends StatefulWidget> extends State<T> 
       selectedLng = longitude;
     });
     if (!insideArea) return;
+    unawaited(refreshLegCheck());
     if (_skipNextGeocode) {
       _skipNextGeocode = false;
       return;
@@ -369,6 +429,21 @@ abstract class _CenterPinPickerState<T extends StatefulWidget> extends State<T> 
         addressController.text = resolved;
       }
     });
+  }
+
+  /// Checks the spot under the pin against the leg and shows why not.
+  Future<void> refreshLegCheck() async {
+    if (options.leg == null) return;
+    final seq = ++_legSeq;
+    final reason = await locationLegRefusal(
+      context,
+      options.leg,
+      placeNodeId: options.fineTune ? initialLocation?.placeNodeId : null,
+      latitude: selectedLat,
+      longitude: selectedLng,
+    );
+    if (!mounted || seq != _legSeq) return;
+    setState(() => legWarning = reason);
   }
 
   void onMoveStarted() {
@@ -413,7 +488,8 @@ abstract class _CenterPinPickerState<T extends StatefulWidget> extends State<T> 
     }
   }
 
-  void confirm() {
+  Future<void> confirm() async {
+    if (confirming) return;
     if (!insideArea) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text(_outOfAreaMessage)));
@@ -426,6 +502,28 @@ abstract class _CenterPinPickerState<T extends StatefulWidget> extends State<T> 
       return;
     }
     final initial = initialLocation;
+    if (options.leg != null) {
+      setState(() => confirming = true);
+      final lat = selectedLat;
+      final lng = selectedLng;
+      final reason = await locationLegRefusal(
+        context,
+        options.leg,
+        placeNodeId: options.fineTune ? initial?.placeNodeId : null,
+        landmarkId: options.askLandmark ? landmark.id : initial?.landmarkId,
+        latitude: lat,
+        longitude: lng,
+      );
+      if (!mounted) return;
+      setState(() {
+        confirming = false;
+        if (lat == selectedLat && lng == selectedLng) legWarning = reason;
+      });
+      if (reason != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
+        return;
+      }
+    }
     if (options.fineTune && initial != null) {
       Navigator.of(context).pop(
         initial.copyWith(latitude: selectedLat, longitude: selectedLng),
@@ -462,7 +560,7 @@ abstract class _CenterPinPickerState<T extends StatefulWidget> extends State<T> 
             )
           : const Icon(LucideIcons.locateFixed, size: 19),
     ),
-    TextButton(onPressed: confirm, child: const Text('OK')),
+    TextButton(onPressed: confirming ? null : confirm, child: const Text('OK')),
   ];
 
   /// Fixed pin drawn over the map centre (its tip marks the spot).
@@ -582,10 +680,18 @@ abstract class _CenterPinPickerState<T extends StatefulWidget> extends State<T> 
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
+                    if (insideArea && legWarning != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        legWarning!,
+                        style: const TextStyle(color: AppColors.danger, fontSize: 12.5),
+                      ),
+                    ],
                     if (options.askLandmark) ...[
                       const SizedBox(height: 10),
                       LandmarkField(
                         dense: true,
+                        leg: options.leg,
                         value: landmark,
                         latitude: selectedLat,
                         longitude: selectedLng,
@@ -597,7 +703,9 @@ abstract class _CenterPinPickerState<T extends StatefulWidget> extends State<T> 
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: insideArea && !moving ? confirm : null,
+                        onPressed: insideArea && !moving && !confirming && legWarning == null
+                            ? confirm
+                            : null,
                         child: Text(options.fineTune ? 'Use this pin' : 'Confirm location'),
                       ),
                     ),
@@ -811,6 +919,19 @@ Future<PickedLocation?> _pickWithGalli(
     );
     if (picked == null) return null;
     if (NepalGeo.isWithinKathmanduValley(picked.latitude, picked.longitude)) {
+      if (!context.mounted) return null;
+      final refusal = await locationLegRefusal(
+        context,
+        options.leg,
+        placeNodeId: options.fineTune ? initialLocation?.placeNodeId : null,
+        latitude: picked.latitude,
+        longitude: picked.longitude,
+      );
+      if (refusal != null) {
+        if (!context.mounted) return null;
+        if (!await _askTryAgain(context, 'Location not available', refusal)) return null;
+        continue;
+      }
       if (options.fineTune && initialLocation != null) {
         return initialLocation.copyWith(
           latitude: picked.latitude,
@@ -825,6 +946,7 @@ Future<PickedLocation?> _pickWithGalli(
         if (!context.mounted) return null;
         final chosen = await showLandmarkDialog(
           context,
+          leg: options.leg,
           initial: landmark,
           latitude: picked.latitude,
           longitude: picked.longitude,
@@ -843,31 +965,39 @@ Future<PickedLocation?> _pickWithGalli(
       );
     }
     if (!context.mounted) return null;
-    final tryAgain = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Outside the delivery area'),
-        content: const Text(_outOfAreaMessage),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Try again'),
-          ),
-        ],
-      ),
-    );
-    if (tryAgain != true) return null;
+    if (!await _askTryAgain(context, 'Outside the delivery area', _outOfAreaMessage)) {
+      return null;
+    }
   }
+}
+
+/// "Cancel" / "Try again" dialog; true for try again.
+Future<bool> _askTryAgain(BuildContext context, String title, String message) async {
+  final tryAgain = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Try again'),
+        ),
+      ],
+    ),
+  );
+  return tryAgain == true;
 }
 
 /// Asks for the nearest landmark around a point or place. Null when dismissed.
 Future<LandmarkValue?> showLandmarkDialog(
   BuildContext context, {
   LandmarkValue initial = LandmarkValue.empty,
+  LocationLeg? leg,
   String? nodeId,
   double? latitude,
   double? longitude,
@@ -884,6 +1014,7 @@ Future<LandmarkValue?> showLandmarkDialog(
           child: SingleChildScrollView(
             child: LandmarkField(
               dense: true,
+              leg: leg,
               value: value,
               nodeId: nodeId,
               latitude: latitude,
@@ -909,6 +1040,213 @@ Future<LandmarkValue?> showLandmarkDialog(
       ),
     ),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Manual entry (type the address, GPS marks the spot)
+// ---------------------------------------------------------------------------
+
+class _ManualLocationPage extends StatefulWidget {
+  const _ManualLocationPage({this.initialLocation, required this.options});
+
+  final PickedLocation? initialLocation;
+  final _MapPickerOptions options;
+
+  @override
+  State<_ManualLocationPage> createState() => _ManualLocationPageState();
+}
+
+class _ManualLocationPageState extends State<_ManualLocationPage> {
+  final _addressController = TextEditingController();
+  ({double lat, double lng})? _point;
+  LandmarkValue _landmark = LandmarkValue.empty;
+  bool _locating = false;
+  bool _confirming = false;
+  String? _legWarning;
+  int _legSeq = 0;
+
+  _MapPickerOptions get _options => widget.options;
+
+  bool get _insideArea {
+    final p = _point;
+    return p != null && NepalGeo.isWithinKathmanduValley(p.lat, p.lng);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialLocation;
+    if (initial != null) {
+      _addressController.text = initial.address ?? initial.name ?? '';
+      _landmark = LandmarkValue(text: initial.landmark ?? '', id: initial.landmarkId);
+      if (NepalGeo.isWithinKathmanduValley(initial.latitude, initial.longitude)) {
+        _point = (lat: initial.latitude, lng: initial.longitude);
+        unawaited(_refreshLegCheck());
+      }
+    }
+    if (_point == null) unawaited(_useCurrentLocation());
+  }
+
+  @override
+  void dispose() {
+    _addressController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshLegCheck() async {
+    final p = _point;
+    if (_options.leg == null || p == null || !_insideArea) return;
+    final seq = ++_legSeq;
+    final reason = await locationLegRefusal(context, _options.leg, latitude: p.lat, longitude: p.lng);
+    if (!mounted || seq != _legSeq) return;
+    setState(() => _legWarning = reason);
+  }
+
+  Future<void> _useCurrentLocation() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    try {
+      final position = await _currentPosition();
+      if (!mounted) return;
+      if (position == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not get your location. Turn on location and try again.')),
+        );
+        return;
+      }
+      setState(() {
+        _point = (lat: position.latitude, lng: position.longitude);
+        _legWarning = null;
+      });
+      if (!_insideArea) return;
+      unawaited(_refreshLegCheck());
+      if (_addressController.text.trim().isEmpty) {
+        final resolved = await _deviceReverseGeocode(position.latitude, position.longitude);
+        if (mounted && resolved != null && _addressController.text.trim().isEmpty) {
+          setState(() => _addressController.text = resolved);
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  Future<void> _confirm() async {
+    final p = _point;
+    final address = _addressController.text.trim();
+    String? problem;
+    if (address.isEmpty) {
+      problem = 'Type the address.';
+    } else if (p == null) {
+      problem = 'Tap "Use my current location" to mark the spot.';
+    } else if (!_insideArea) {
+      problem = _outOfAreaMessage;
+    } else if (_options.askLandmark && _options.landmarkRequired && _landmark.isEmpty) {
+      problem = 'Enter the nearest landmark.';
+    }
+    if (problem != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
+      return;
+    }
+    setState(() => _confirming = true);
+    final reason = await locationLegRefusal(
+      context,
+      _options.leg,
+      landmarkId: _options.askLandmark ? _landmark.id : null,
+      latitude: p!.lat,
+      longitude: p.lng,
+    );
+    if (!mounted) return;
+    setState(() {
+      _confirming = false;
+      _legWarning = reason;
+    });
+    if (reason != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
+      return;
+    }
+    final landmark = _landmark.text.trim();
+    Navigator.of(context).pop(
+      PickedLocation(
+        latitude: p.lat,
+        longitude: p.lng,
+        name: address,
+        address: address,
+        landmark: _options.askLandmark && landmark.isNotEmpty ? landmark : null,
+        landmarkId: _options.askLandmark && landmark.isNotEmpty ? _landmark.id : null,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _point;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Enter address')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
+            TextField(
+              controller: _addressController,
+              maxLines: 3,
+              minLines: 2,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: 'Address',
+                hintText: 'House / street, tole, area',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: _locating ? null : _useCurrentLocation,
+              icon: _locating
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(LucideIcons.locateFixed, size: 16),
+              label: Text(p == null ? 'Use my current location' : 'Update my current location'),
+            ),
+            const SizedBox(height: 6),
+            if (p == null)
+              Text(
+                'Your GPS position marks the exact spot for the rider.',
+                style: TextStyle(color: context.colors.textMuted, fontSize: 12.5),
+              )
+            else if (!_insideArea)
+              const Text(_outOfAreaMessage, style: TextStyle(color: AppColors.danger, fontSize: 12.5))
+            else ...[
+              Text(
+                'Location captured (${p.lat.toStringAsFixed(5)}, ${p.lng.toStringAsFixed(5)})',
+                style: TextStyle(color: context.colors.textMuted, fontSize: 12.5),
+              ),
+              if (_legWarning != null) ...[
+                const SizedBox(height: 4),
+                Text(_legWarning!, style: const TextStyle(color: AppColors.danger, fontSize: 12.5)),
+              ],
+            ],
+            if (_options.askLandmark) ...[
+              const SizedBox(height: 16),
+              LandmarkField(
+                leg: _options.leg,
+                value: _landmark,
+                latitude: p?.lat,
+                longitude: p?.lng,
+                isRequired: _options.landmarkRequired,
+                onChanged: (v) => setState(() => _landmark = v),
+              ),
+            ],
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: _confirming || _legWarning != null ? null : _confirm,
+              child: _confirming
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Use this address'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------

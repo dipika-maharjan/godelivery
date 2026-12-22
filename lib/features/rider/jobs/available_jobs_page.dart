@@ -7,6 +7,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/order_repository.dart';
 import '../../../models/order.dart';
+import '../../../providers/rider_availability_provider.dart';
 import '../../../providers/rider_jobs_provider.dart';
 import '../../../widgets/rider_availability_card.dart';
 import '../../../widgets/active_consignment_card.dart';
@@ -56,6 +57,11 @@ class AvailableJobsPage extends ConsumerWidget {
         const SnackBar(content: Text('Claimed — waiting for admin approval.')),
       );
     } catch (e) {
+      // 403 = the API thinks this rider is offline (e.g. taken offline on
+      // another device) — resync so the claim buttons reflect it.
+      if (e is ApiException && e.statusCode == 403) {
+        ref.read(riderAvailabilityProvider.notifier).load();
+      }
       final message = e is ApiException
           ? e.message
           : 'Could not claim this order.';
@@ -71,6 +77,10 @@ class AvailableJobsPage extends ConsumerWidget {
     final leg = ref.watch(availableJobsLegProvider);
     final jobs = ref.watch(availableJobsProvider);
     final assigned = ref.watch(riderAssignedOrdersProvider);
+    final availability = ref.watch(riderAvailabilityProvider);
+    // Only once loaded — a rider whose status is still loading shouldn't
+    // see the "you're offline" banner flash.
+    final offline = availability.rider != null && !availability.isOnline;
     final activeOrder = assigned.valueOrNull
         ?.where((order) => activeConsignmentStatuses.contains(order.status))
         .firstOrNull;
@@ -87,6 +97,11 @@ class AvailableJobsPage extends ConsumerWidget {
             ),
           ),
           const RiderAvailabilityCard(),
+          if (offline)
+            _GoOnlineBanner(
+              busy: availability.acting,
+              onGoOnline: () => goOnlineWithLocation(context, ref),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Container(
@@ -171,7 +186,11 @@ class AvailableJobsPage extends ConsumerWidget {
                       return _JobTile(
                         order: order,
                         leg: leg,
-                        onClaim: () => _claim(context, ref, order, leg),
+                        // The API refuses claims from offline riders
+                        // ("Go online to take jobs").
+                        onClaim: availability.isOnline
+                            ? () => _claim(context, ref, order, leg)
+                            : null,
                       );
                     },
                   );
@@ -194,7 +213,9 @@ class _JobTile extends StatelessWidget {
 
   final Order order;
   final RiderJobLeg leg;
-  final VoidCallback onClaim;
+
+  /// Null while the rider is offline — the button is disabled.
+  final VoidCallback? onClaim;
 
   @override
   Widget build(BuildContext context) {
@@ -247,7 +268,49 @@ class _JobTile extends StatelessWidget {
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
-            child: FilledButton(onPressed: onClaim, child: const Text('Claim')),
+            child: FilledButton(
+              onPressed: onClaim,
+              child: Text(onClaim == null ? 'Go online to claim' : 'Claim'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown above the job list while the rider is offline: claims are refused
+/// until they go online (which needs phone location on).
+class _GoOnlineBanner extends StatelessWidget {
+  const _GoOnlineBanner({required this.busy, required this.onGoOnline});
+
+  final bool busy;
+  final VoidCallback onGoOnline;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          Icon(LucideIcons.mapPinOff, size: 18, color: context.colors.text),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              'Go online to take jobs. Your phone location must be on.',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            onPressed: busy ? null : onGoOnline,
+            child: const Text('Go online'),
           ),
         ],
       ),

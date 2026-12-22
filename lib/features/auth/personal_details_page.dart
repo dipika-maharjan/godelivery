@@ -12,6 +12,7 @@ import '../../widgets/city_province_fields.dart';
 import '../../widgets/location_picker.dart';
 import '../../widgets/password_field.dart';
 import '../../widgets/primary_button.dart';
+import '../../models/place.dart';
 
 /// Complete signup. Reached by router redirect whenever the stored session
 /// is signup-required; the session token itself authorizes the call.
@@ -68,6 +69,7 @@ class _PersonalDetailsPageState extends ConsumerState<PersonalDetailsPage> {
     final picked = await LocationPicker.pickLocation(
       context,
       initialLocation: _pickedLocation,
+      leg: LocationLeg.pickup,
     );
     if (picked != null) {
       setState(() => _pickedLocation = picked);

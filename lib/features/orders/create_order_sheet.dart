@@ -36,6 +36,7 @@ import '../kyc/kyc_widgets.dart';
 import '../../models/contact.dart' as saved;
 import '../contacts/contact_utils.dart' show contactPicked;
 import '../contacts/saved_contact_picker.dart';
+import '../../models/place.dart';
 
 class CreateOrderSheet extends ConsumerStatefulWidget {
   const CreateOrderSheet({super.key, this.initialContact});
@@ -307,6 +308,7 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
         final picked = await LocationPicker.pickLocation(
           context,
           initialLocation: _customPickupLocation,
+          leg: LocationLeg.pickup,
         );
         if (picked == null || !mounted) return;
         setState(() {
@@ -413,6 +415,7 @@ class _CreateOrderSheetState extends ConsumerState<CreateOrderSheet> {
     final picked = await LocationPicker.pickLocation(
       context,
       initialLocation: _deliveryLocation,
+      leg: LocationLeg.delivery,
     );
     if (picked != null) {
       setState(() => _deliveryLocation = picked);

@@ -67,7 +67,7 @@
              some OEMs silently drop the notification instead of showing it. -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="godelivery_default" />
+            android:value="godelivery_alerts" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_launcher_foreground" />

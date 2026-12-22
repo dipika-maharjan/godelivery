@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/device_repository.dart';
+import '../../data/rider_self_repository.dart';
+import '../../features/rider/live/shift_live_location.dart';
 import '../../models/device.dart';
 import '../../models/user.dart';
 import '../../providers/auth_provider.dart';
@@ -22,8 +24,21 @@ import '../storage/device_storage.dart';
 /// backgrounded/killed; this app also posts through it explicitly for
 /// foreground pushes and data-only messages, which Android never surfaces on
 /// its own.
-const _androidChannelId = 'godelivery_default';
-const _androidChannelName = 'General notifications';
+///
+/// The backend sends every FCM push with `android.notification.channelId =
+/// godelivery_alerts` and `sound = notification_sound`, so the channel below
+/// carries the same custom sound (res/raw/notification_sound.mp3). Android
+/// fixes a channel's sound at creation time — that's why this is a new id
+/// rather than a re-configured `godelivery_default`.
+const _androidChannelId = 'godelivery_alerts';
+const _androidChannelName = 'Order alerts';
+const _androidChannelDescription =
+    'Order assignments, status updates and other alerts';
+const _androidSound = RawResourceAndroidNotificationSound('notification_sound');
+
+/// Bundled in the Runner target (ios/Runner/notification_sound.caf); the
+/// backend's APNs payload uses the same name for `aps.sound`.
+const _iosSound = 'notification_sound.caf';
 const _androidNotificationIcon = 'ic_launcher_foreground';
 
 final _localNotificationsPlugin = FlutterLocalNotificationsPlugin();
@@ -60,9 +75,12 @@ Future<void> _showLocalNotification(RemoteMessage message) async {
       android: AndroidNotificationDetails(
         _androidChannelId,
         _androidChannelName,
+        channelDescription: _androidChannelDescription,
         icon: _androidNotificationIcon,
         importance: Importance.high,
         priority: Priority.high,
+        playSound: true,
+        sound: _androidSound,
       ),
       iOS: const DarwinNotificationDetails(
         presentAlert: true,
@@ -70,6 +88,7 @@ Future<void> _showLocalNotification(RemoteMessage message) async {
         presentList: true,
         presentSound: true,
         presentBadge: true,
+        sound: _iosSound,
       ),
     ),
     payload: message.data['orderId'] as String?,
@@ -135,17 +154,23 @@ Future<void> _initLocalNotifications() async {
   );
 
   if (!kIsWeb && Platform.isAndroid) {
-    await _localNotificationsPlugin
+    final android = _localNotificationsPlugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
-        >()
-        ?.createNotificationChannel(
-          const AndroidNotificationChannel(
-            _androidChannelId,
-            _androidChannelName,
-            importance: Importance.high,
-          ),
-        );
+        >();
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        _androidChannelId,
+        _androidChannelName,
+        description: _androidChannelDescription,
+        importance: Importance.high,
+        playSound: true,
+        sound: _androidSound,
+      ),
+    );
+    // The old default-sound channel is no longer used by anything — drop
+    // it so it doesn't linger in the app's system notification settings.
+    await android?.deleteNotificationChannel('godelivery_default');
   }
 }
 
@@ -209,6 +234,7 @@ class PushNotificationsService {
           // refetch on their own, so nudge them here too.
           _ref.invalidate(riderAssignedOrdersProvider);
           _ref.invalidate(availableJobsProvider);
+          _syncRiderAfterPush();
           // Neither a notification- nor data-payload push is ever shown by
           // the OS while the app is in the foreground — always build it.
           _showLocalNotification(message);
@@ -273,7 +299,18 @@ class PushNotificationsService {
     }
   }
 
+  /// Pushes carry no type (content is fetched from the API), so after any
+  /// push a rider re-reads their profile: an assignment switches their live
+  /// location on server-side, and the toggle — and the pinging behind it —
+  /// should follow without them tapping anything.
+  void _syncRiderAfterPush() {
+    if (_ref.read(authControllerProvider).user?.role != UserRole.rider) return;
+    _ref.invalidate(riderSelfProvider);
+    _ref.read(shiftLiveLocationProvider.notifier).resync();
+  }
+
   void _handleTap(RemoteMessage message) {
+    _syncRiderAfterPush();
     // Admin broadcasts can carry a link; open it outside the app.
     final link = message.data['link'] as String?;
     final uri = link == null ? null : Uri.tryParse(link);
